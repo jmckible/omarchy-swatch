@@ -8,9 +8,11 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 T=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$T"' EXIT
 export HOME=$T/home XDG_CACHE_HOME=$T/cache XDG_RUNTIME_DIR=$T/run OMARCHY_PATH=$T/omarchy
+# A dev-link layout: the packaged stills live apart from $OMARCHY_PATH.
+export OMARCHY_PACKAGED_THEMES_PATH=$T/packaged
 mkdir -p "$HOME/.config/omarchy/themes" "$HOME/.config/omarchy/backgrounds" "$HOME/.local/state/omarchy/current" \
-         "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" "$OMARCHY_PATH/themes"
-U=$HOME/.config/omarchy/themes; S=$OMARCHY_PATH/themes
+         "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" "$OMARCHY_PATH/themes" "$OMARCHY_PACKAGED_THEMES_PATH"
+U=$HOME/.config/omarchy/themes; S=$OMARCHY_PATH/themes; P=$OMARCHY_PACKAGED_THEMES_PATH
 fail=0
 check() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; fail=1; fi; }
 
@@ -19,7 +21,9 @@ png() { vips black "$1" "${2:-64}" "${3:-36}" 2>/dev/null; }
 svg=$(find /usr/share/icons -name '*.svg' -print -quit 2>/dev/null)
 
 mk "$U/good";        png "$U/good/backgrounds/a.png"; png "$U/good/backgrounds/b.png" 1920 1080; png "$U/good/preview.png" 320 180
-mk "$S/good";        png "$S/good/backgrounds/stock.png"                  # shadowed by the user theme
+mk "$S/good";        png "$S/good/backgrounds/stock.png"; png "$S/good/backgrounds/a.png"   # shadowed: merged under the user theme
+mk "$S/devlink";     rm -r "$S/devlink/backgrounds"                       # stills only in the packaged tree
+mkdir -p "$P/devlink/backgrounds"; png "$P/devlink/backgrounds/d.png"
 mk "$S/stockonly";   png "$S/stockonly/backgrounds/s.png"
 mk "$U/passwd";      ln -sfn /etc/passwd "$U/passwd/colors.toml"; png "$U/passwd/backgrounds/a.png"
 mk "$U/insym";       ln -sfn ./shell.toml "$U/insym/colors.toml"          # symlink, even to something inside
@@ -72,6 +76,11 @@ if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
                      clip "$HOME/.config/omarchy/backgrounds/stockonly/intros/u.mp4"
                      png "$HOME/.config/omarchy/backgrounds/stockonly/x.png"
                      clip "$S/stockonly/backgrounds/intros/x.mp4"
+  # The staged theme merges intros/ too, so a stock clip reaches a user theme's
+  # still of the same stem when that theme shadows the stock one (b), and a
+  # packaged clip reaches a packaged still on a dev link (d).
+  mkdir -p "$S/good/backgrounds/intros" "$P/devlink/backgrounds/intros"
+                     clip "$S/good/backgrounds/intros/b.mp4"; clip "$P/devlink/backgrounds/intros/d.mp4"
   # A clip beside its still is a looping wallpaper in stock's rotation, not an
   # intro, and is not paired even when an intros/ copy is absent (vidlegacy).
   mk "$U/vidboth";   png "$U/vidboth/backgrounds/clip.png"
@@ -112,7 +121,9 @@ check "version/thumbsDir"      "$(q '.version, (.thumbsDir | endswith("/omarchy/
 check "partial"                "$(q '.partial')" false
 check "currentTheme"           "$(q '.currentTheme')" good
 check "no record for bad name" "$(q '[.themes[].name] | index("bad name")')" null
-check "good: backgrounds"      "$(t good '.backgrounds | length')" 2
+check "good: stock merged under user" "$(t good '.backgrounds | map(split("/")[-1]) | join(",")')" "a.png,b.png,stock.png"
+check "good: user wins a name" "$(t good '.backgrounds[0] | startswith("'"$U"'/")')" true
+check "devlink: packaged stills" "$(t devlink '.backgrounds | map(split("/")[-1]) | join(",")')" "d.png"
 check "good: keys"             "$(t good '(.bgKeys | map(test("^[0-9a-f]{16}$")) | all), (.previewKey | test("^[0-9a-f]{16}$"))' | paste -sd,)" "true,true"
 check "good: palette"          "$(t good '.colors.accent, .colors.red, .mode' | paste -sd,)" "#ff8800,#ff0000,dark"
 check "good: toml kept"        "$(t good '(.colorsToml | length > 0), (.shellToml | length > 0), .shadowsStock' | paste -sd,)" "true,true,true"
@@ -146,6 +157,8 @@ if (( HAVE_FFMPEG )); then
   check "vidboth: intros/ shadows legacy"  "$(t vidboth '.bgVideos | map(select(. != "")) | .[0] | split("/")[-2]')" "intros"
   check "vidlegacy: beside-still clip ignored" "$(t vidlegacy '.bgVideos | map(select(. != "")) | length')" 0
   check "vidgif: gif still gets no intro"  "$(t vidgif '"\(.backgrounds | length),\(.bgVideos | map(select(. != "")) | length)"')" "1,0"
+  check "good: stock intro pairs across layers" "$(t good '[.backgrounds, .bgVideos] | transpose | map(select(.[1] != "") | (.[0] | split("/")[-1]) + "->" + (.[1] | split("/")[-1])) | join(",")')" "b.png->b.mp4"
+  check "devlink: packaged intro pairs" "$(t devlink '.bgVideos[0] | split("/")[-1]')" "d.mp4"
   check "vidmov: .mov intro pairs"         "$(t vidmov '.bgVideos | map(select(. != "")) | .[0] | split("/")[-1]')" "clip.mov"
   check "vidintrosym: symlink refused"     "$(t vidintrosym '.bgVideos | map(select(. != "")) | length')" 0
   check "vidnest: nested dir ignored"      "$(t vidnest '.bgVideos | map(select(. != "")) | length')" 0
@@ -254,8 +267,20 @@ echo "--- apply.sh hand-off"
 # theme-set remembers the outgoing theme's background from the current link,
 # and when not told to skip, takes the incoming one's remembered background.
 B=$OMARCHY_PATH/bin; O=$HOME/.local/state/omarchy; mkdir -p "$B" "$O/current" "$O/toggles"
-printf '#!/bin/bash\nexit 0\n' >"$B/omarchy-shell"
-printf '#!/bin/bash\nln -nsf "$1" "$HOME/.local/state/omarchy/current/background"\n' >"$B/omarchy-theme-bg-set"
+# The shell remembers what setInstant made current. Omarchy 4.6's bg-set hands
+# the change to the shell's switchBackground, which moves the link itself --
+# and does nothing at all for a path setInstant already made current.
+cat >"$B/omarchy-shell" <<'STUB'
+#!/bin/bash
+[[ $1 == -q ]] && shift
+[[ "$1 $2" == "background setInstant" ]] && printf '%s\n' "$3" >"$HOME/.local/state/omarchy/instant"
+exit 0
+STUB
+cat >"$B/omarchy-theme-bg-set" <<'STUB'
+#!/bin/bash
+o=$HOME/.local/state/omarchy; printf '%s\n' "$1" >>"$o/bgset"
+[[ $(cat "$o/instant" 2>/dev/null) == "$1" ]] || ln -nsf "$1" "$o/current/background"
+STUB
 cat >"$B/hyprctl" <<'STUB'
 #!/bin/bash
 [[ $* == *getoption* ]] && echo "{\"bool\": ${ANIM:-true}}"
@@ -276,7 +301,7 @@ printf '%s\n' "$1" >"$o/current/theme.name"
 STUB
 chmod +x "$B"/*
 A=$T/applyfx; mkdir -p "$A/from" "$A/to/intros"; : >"$A/from/f.png"; : >"$A/to/still.png"; : >"$A/to/moving.png"; : >"$A/to/intros/moving.mp4"
-reset() { printf 'from\n' >"$O/current/theme.name"; ln -nsf "$A/from/f.png" "$O/current/background"; rm -rf "$O/theme-backgrounds" "$O/skip" "$O/toggles/background-intros-off"; }
+reset() { printf 'from\n' >"$O/current/theme.name"; ln -nsf "$A/from/f.png" "$O/current/background"; rm -rf "$O/theme-backgrounds" "$O/skip" "$O/instant" "$O/bgset" "$O/toggles/background-intros-off"; }
 reset; "$here/apply.sh" to "$A/to/moving.png"
 check "intro: stock plays it, background pinned" "$(cat "$O/skip"),$(readlink "$O/current/background")" "0,$A/to/moving.png"
 check "intro: outgoing memory intact"           "$(cat "$O/theme-backgrounds/from")" "$A/from/f.png"
@@ -288,8 +313,16 @@ reset; : >"$O/toggles/background-intros-off"; "$here/apply.sh" to "$A/to/moving.
 check "intros off: background set first"        "$(cat "$O/skip")" 1
 reset; ANIM=false "$here/apply.sh" to "$A/to/moving.png"
 check "animations off: background set first"    "$(cat "$O/skip")" 1
+# The same theme is a background change: bg-set's alone, which plays the
+# intro itself from 4.6, and theme-set does not run.
 reset; printf 'to\n' >"$O/current/theme.name"; "$here/apply.sh" to "$A/to/moving.png"
-check "same theme: no intro, memory is the new one" "$(cat "$O/skip"),$(cat "$O/theme-backgrounds/to")" "1,$A/to/moving.png"
+check "same theme, intro: bg-set plays it, no theme-set" "$([[ -e $O/skip ]] && echo ran),$([[ -e $O/instant ]] && echo instant),$(readlink "$O/current/background")" ",,$A/to/moving.png"
+reset; printf 'to\n' >"$O/current/theme.name"; "$here/apply.sh" to "$A/to/still.png"
+check "same theme, no intro: instant, linked, no theme-set" "$([[ -e $O/skip ]] && echo ran),$(cat "$O/instant"),$(readlink "$O/current/background")" ",$A/to/still.png,$A/to/still.png"
+reset; printf 'to\n' >"$O/current/theme.name"; mkdir -p "$O/current/theme/backgrounds"; : >"$O/current/theme/backgrounds/moving.png"
+ln -nsf "$O/current/theme/backgrounds/moving.png" "$O/current/background"; "$here/apply.sh" to "$A/to/moving.png"
+check "same theme, staged copy showing: nothing runs" "$([[ -e $O/bgset ]] && echo bgset),$([[ -e $O/skip ]] && echo ran)" ","
+rm -rf "$O/current/theme"
 reset; "$here/apply.sh" '../x' "$A/to/moving.png"
 check "invalid theme refused"                   "$([[ -e $O/skip ]] && echo ran)" ""
 

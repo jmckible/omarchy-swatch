@@ -36,24 +36,64 @@ remember() {
 prev=$(cat "$ostate/current/theme.name" 2>/dev/null)
 old=$(readlink -f "$ostate/current/background" 2>/dev/null)
 
-# Will the desktop play an intro? The conditions omarchy-theme-set checks, and
-# its own resolver for the clip, so this cannot disagree with what it does. An
-# Omarchy without intros has no resolver and answers no.
+# Does the chosen background have an intro the desktop would play? The
+# conditions omarchy-theme-set checks, and its own resolver for the clip, so
+# this cannot disagree with what it does. An Omarchy without intros has no
+# resolver and answers no.
 intro_plays() {
-  [[ -n $bg && $bg == /* && $prev != "$name" ]] || return 1
+  [[ -n $bg && $bg == /* ]] || return 1
   [[ ! -f $ostate/toggles/background-intros-off ]] || return 1
   [[ $(timeout 2 hyprctl -j getoption animations:enabled 2>/dev/null | jq -r '.bool' 2>/dev/null) == true ]] || return 1
   [[ -n $(timeout 2 omarchy-theme-bg-boot-intro --resolve-only "$bg" 2>/dev/null) ]]
 }
 
+# Is the chosen background the one on screen? The link names a staged copy
+# when stock set it (current/theme/backgrounds/<file>), the source path when we
+# did, so a staged copy of the same file name counts.
+showing() {
+  local cur; cur=$(readlink -f -- "$ostate/current/background" 2>/dev/null) || return 1
+  [[ $cur == "$(readlink -f -- "$bg")" ]] && return 0
+  [[ ${cur%/*} == "$(readlink -f -- "$ostate/current/theme" 2>/dev/null)/backgrounds" && ${cur##*/} == "${bg##*/}" ]]
+}
+
+# The background on, at once, with the link moved to it. The instant swap
+# first: the overlay lifts its black on the link landing, and the shell's own
+# 420 ms reveal would still be running at that point -- caught half-finished
+# under a cover that has just come off. setInstant leaves nothing to catch. If
+# the IPC is not answered this degrades to the animated reveal.
+#
+# omarchy-theme-bg-set up to 4.5 linked and then asked for `background set`,
+# which early-returned on a path already current. From 4.6 it hands the change
+# to the shell's switchBackground, which moves the link itself -- and does
+# nothing at all for a path setInstant already made current. Left there, the
+# link would still name the outgoing theme's staged copy, which theme-set is
+# about to delete: the overlay would sit out its landing deadline and the next
+# shell start would find no wallpaper. So link it the way bg-set's own
+# fallback does when the shell does not.
+set_now() {
+  local link=$ostate/current/background
+  timeout 2 omarchy-shell -q background setInstant "$bg" >/dev/null 2>&1
+  omarchy-theme-bg-set "$bg" >/dev/null 2>&1 || return 1
+  [[ $(readlink -f -- "$link" 2>/dev/null) == "$(readlink -f -- "$bg")" ]] || ln -nsf -- "$bg" "$link"
+}
+
+# The theme already in place: what changed is the background, and that is
+# omarchy-theme-bg-set's to do. From Omarchy 4.6 it plays the background's
+# intro under the shell's cover, as stock does for any background change, so
+# hand it over whole -- running omarchy-theme-set as well would restart the
+# terminals and reload Hyprland, which pauses the clip.
+if [[ -n $prev && $prev == "$name" ]]; then
+  [[ -n $bg && $bg == /* ]] && ! showing || exit 0
+  intro_plays && exec omarchy-theme-bg-set "$bg"
+  set_now; exit 0
+fi
+
 # An intro is stock's to play: it holds a cover, starts OWE on the first frame,
 # fades the cover out once the clip is moving, and reloads Hyprland only after
 # playback. None of that runs under OMARCHY_THEME_SKIP_BACKGROUND, so here the
 # background is not set first. It is pinned instead, through the memory
-# choose_theme_background() reads for a theme being switched *to* -- which is
-# also why this path is only for a different theme: for the same one it cycles
-# from the current link, and upstream plays no intro then anyway. The overlay
-# holds its black until the shell's cover is gone (see introSettled).
+# choose_theme_background() reads for a theme being switched *to*. The overlay
+# holds its black until the shell's cover is gone (see land.sh).
 if intro_plays && remember "$name" "$bg"; then
   exec omarchy-theme-set "$name"
 fi
@@ -69,18 +109,8 @@ fi
 # If a future omarchy drops the variable this degrades to that older two-swap
 # behaviour rather than breaking, and a background that has since gone away
 # leaves the stock choice in charge.
-#
-# The instant swap first: the overlay lifts its black on the symlink landing,
-# and the shell's own 420 ms reveal would still be running at that point --
-# caught half-finished under a cover that has just come off. setInstant leaves
-# nothing to catch, and omarchy-theme-bg-set's own `background set` then
-# early-returns because currentBackground already matches. If the IPC is not
-# answered this degrades to the animated reveal rather than failing.
-if [[ -n $bg && $bg == /* ]]; then
-  timeout 2 omarchy-shell -q background setInstant "$bg" >/dev/null 2>&1
-  if omarchy-theme-bg-set "$bg" >/dev/null 2>&1; then
-    export OMARCHY_THEME_SKIP_BACKGROUND=1
-  fi
+if [[ -n $bg && $bg == /* ]] && set_now; then
+  export OMARCHY_THEME_SKIP_BACKGROUND=1
 fi
 omarchy-theme-set "$name"; rc=$?
 

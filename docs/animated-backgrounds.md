@@ -72,9 +72,12 @@ QtMultimedia.
   beside stills) which existed to attach clips to root-owned stock themes —
   something that, under upstream's rule, only ever animated the preview.
 
-It plays at login and on a theme switch to a *different* theme, unless
-`~/.local/state/omarchy/toggles/background-intros-off` exists or Hyprland's
-animations are off. Cycling backgrounds within a theme never plays one.
+It plays at login, on a theme switch, and — from Omarchy 4.6 — on any
+background change, unless `~/.local/state/omarchy/toggles/background-intros-off`
+exists or Hyprland's animations are off. 4.6 moved the sequencing into the
+shell: `omarchy-theme-bg-set` asks `shell switchBackground <still> <clip>`, and
+the shell holds a cover, moves the link once the cover is up, plays the clip and
+reveals.
 
 ### Enter hands the switch to stock
 
@@ -87,8 +90,11 @@ for the clip — `apply.sh` does not set the background. It pins it instead,
 through the per-theme memory `choose_theme_background()` reads for a theme
 being switched *to* (`~/.local/state/omarchy/theme-backgrounds/<theme>`), and
 lets theme-set run unmodified. That memory only decides for a different theme;
-for the same one it cycles from the current link — which is fine, since no
-intro plays then either.
+for the same one it cycles from the current link. So Enter on the theme already
+in place is treated as what it is, a background change: `apply.sh` hands it to
+`omarchy-theme-bg-set` alone, which plays the intro the way stock does for any
+background change, and does not run theme-set — whose terminal restarts and
+Hyprland reload would only pause the clip.
 
 On the way out the overlay cannot lift on the link any more. theme-set calls
 `prepareThemeIntro`, which holds a cover of the *outgoing* wallpaper, sets the
@@ -101,6 +107,9 @@ inode across the swap — and while it answers `pending` the black holds (8 s
 ceiling; the shell's own fallback is 10 s). Then the stage is dropped and the
 black lifts straight onto the playing clip; our still is the clip's *last*
 frame, so crossfading it over a clip that has just started would be the seam.
+A background change's cover is named `background-<n>`, which no inode reaches,
+so `land.sh` first asks the token-free `themeIntroBusy` (4.6), which answers
+`pending` for any cover that is up or revealing.
 
 Plugins get a scoped `shell` facade, not the shell root, so `shell.bootIntro`
 is not reachable from here; the IPC is the contract.

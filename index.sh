@@ -23,6 +23,10 @@ cache=$SWATCH_CACHE; thumbs=$SWATCH_THUMBS; index=$SWATCH_INDEX
 user_themes=$HOME/.config/omarchy/themes
 user_bgs=$HOME/.config/omarchy/backgrounds
 stock_themes=${OMARCHY_PATH:-$HOME/.local/share/omarchy}/themes
+# Where omarchy-themes-backgrounds installs the stock stills and intros. The
+# same tree as $stock_themes on a packaged install; on a dev link it is the
+# only place they are.
+packaged_themes=${OMARCHY_PACKAGED_THEMES_PATH:-/usr/share/omarchy/themes}
 state=$HOME/.local/state/omarchy/current
 # With the inventory already in QML, opening only needs the live selection.
 # This path does not touch the inventory, generate assets, or walk themes.
@@ -73,20 +77,41 @@ safe_file() {
   return 0
 }
 
+# layers PATH SRC: the directories omarchy-theme-set stages for this theme,
+# lowest priority first, one per line. It copies the stock theme, fills gaps
+# from the packaged stills (cp --update=none), then lays a user theme of the
+# same name over both -- so a user theme shadowing a stock one shows the
+# desktop the union of their backgrounds and intros, the user's file winning a
+# name. On a packaged install the first two are one directory.
+layers() {
+  local path=$1 src=$2 name=${1##*/} d r
+  local -A seen=()
+  local -a cands=("$packaged_themes/$name" "$stock_themes/$name")
+  [[ $src == user ]] && cands+=("$path")
+  for d in "${cands[@]}"; do
+    [[ -d $d ]] && r=$(realpath -e -- "$d" 2>/dev/null) || continue
+    [[ -n ${seen[$r]:-} ]] && continue
+    seen[$r]=1; printf '%s\n' "$d"
+  done
+}
+
 sig() {
-  local d=$1 f
+  local d=$1 src=$2 l f u=$user_bgs/${1##*/}
   {
-    echo v9   # record schema version: bump when resolve() output changes
+    echo v10   # record schema version: bump when resolve() output changes
     stat -Lc '%Y' -- "$d"
-    [[ -d $d/backgrounds ]] && stat -c 'bg:%Y' -- "$d/backgrounds"
-    [[ -d $user_bgs/${d##*/} ]] && stat -c 'ubg:%Y' -- "$user_bgs/${d##*/}"
-    # A clip added to or replaced in either intros/ dir has to invalidate the
+    [[ -d $u ]] && stat -c 'ubg:%Y' -- "$u"
+    # A clip added to or replaced in any intros/ dir has to invalidate the
     # record that omits it.
-    [[ -d $d/backgrounds/intros ]] && stat -c 'in:%Y' -- "$d/backgrounds/intros"
-    [[ -d $user_bgs/${d##*/}/intros ]] && stat -c 'uin:%Y' -- "$user_bgs/${d##*/}/intros"
-    for f in colors.toml shell.toml alacritty.toml preview.png preview.jpg preview.jpeg preview.webp; do
-      [[ -e $d/$f ]] && stat -c "$f:%s:%Y" -- "$d/$f"
-    done
+    [[ -d $u/intros ]] && stat -c 'uin:%Y' -- "$u/intros"
+    while IFS= read -r l; do
+      echo "layer:$l"
+      [[ -d $l/backgrounds ]] && stat -c 'bg:%Y' -- "$l/backgrounds"
+      [[ -d $l/backgrounds/intros ]] && stat -c 'in:%Y' -- "$l/backgrounds/intros"
+      for f in colors.toml shell.toml alacritty.toml preview.png preview.jpg preview.jpeg preview.webp; do
+        [[ -e $l/$f ]] && stat -c "$f:%s:%Y" -- "$l/$f"
+      done
+    done < <(layers "$d" "$src")
   } 2>/dev/null | paste -sd,
 }
 
@@ -135,30 +160,59 @@ fi
 
 resolve() {
   local path=$1 src=$2 name=${1##*/}
-  local real s colors=/dev/null shell=/dev/null preview="" pkey="" bgs bgkeys="" bgvids="" b pal n
+  local real s colors=/dev/null shell=/dev/null preview="" pkey="" bgs bgkeys="" bgvids="" b pal n l f
   real=$(realpath -e -- "$path" 2>/dev/null) || return 0
-  ALLOWED_ROOTS=("$real" "$(realpath -e -- "$user_bgs/$name" 2>/dev/null || true)")
-  s=$(sig "$path")
+  s=$(sig "$path" "$src")
+  # Highest priority last, as theme-set lays them down.
+  local -a lays=() reals=()
+  while IFS= read -r l; do lays+=("$l"); reals+=("$(realpath -e -- "$l")"); done < <(layers "$path" "$src")
+  (( ${#lays[@]} )) || { lays=("$path"); reals=("$real"); }
+  ALLOWED_ROOTS=("${reals[@]}" "$(realpath -e -- "$user_bgs/$name" 2>/dev/null || true)")
+
+  # top FILE: the layer that supplies FILE to the staged theme, as "index".
+  top() { local i; for (( i = ${#lays[@]} - 1; i >= 0; i-- )); do [[ -e ${lays[$i]}/$1 || -L ${lays[$i]}/$1 ]] && { echo "$i"; return 0; }; done; return 1; }
 
   # Each TOML is read once, through one descriptor, into this run's scratch;
   # every later use (omarchy-theme-color, jq) reads that snapshot.
-  local csnap=$run/$name.colors.toml ssnap=$run/$name.shell.toml
-  snapshot "$path/colors.toml" "$MAX_TOML_BYTES" "$csnap" "$real" && colors=$csnap
-  snapshot "$path/shell.toml" "$MAX_TOML_BYTES" "$ssnap" "$real" && shell=$ssnap
+  local csnap=$run/$name.colors.toml ssnap=$run/$name.shell.toml i
+  i=$(top colors.toml) && snapshot "${lays[$i]}/colors.toml" "$MAX_TOML_BYTES" "$csnap" "${reals[$i]}" && colors=$csnap
+  i=$(top shell.toml) && snapshot "${lays[$i]}/shell.toml" "$MAX_TOML_BYTES" "$ssnap" "${reals[$i]}" && shell=$ssnap
 
-  # Legacy alacritty-only theme: convert a snapshot in scratch, as theme-set does.
-  if [[ $colors == /dev/null ]]; then
+  # Legacy alacritty-only theme: convert a snapshot in scratch, as theme-set
+  # does -- only when no layer supplies a colors.toml.
+  if [[ $colors == /dev/null ]] && ! top colors.toml >/dev/null; then
     local legacy=$run/$name.legacy; mkdir -p "$legacy"
-    if snapshot "$path/alacritty.toml" "$MAX_TOML_BYTES" "$legacy/alacritty.toml" "$real"; then
+    if i=$(top alacritty.toml) && snapshot "${lays[$i]}/alacritty.toml" "$MAX_TOML_BYTES" "$legacy/alacritty.toml" "${reals[$i]}"; then
       timeout 5s omarchy-theme-colors-from-alacritty "$legacy" >/dev/null 2>&1
       snapshot "$legacy/colors.toml" "$MAX_TOML_BYTES" "$csnap" && colors=$csnap
     fi
   fi
 
-  preview=$(list_files "$path" 1 -iname 'preview.*' "${image_find[@]}")
-  # Backgrounds: the user's per-theme dir first, then the theme's own, sorted — same order theme-set cycles.
+  for (( i = ${#lays[@]} - 1; i >= 0; i-- )); do
+    preview=$(list_files "${lays[$i]}" 1 -iname 'preview.*' "${image_find[@]}")
+    [[ -n $preview ]] && break
+  done
+
+  # merged DIR...: the files theme-set's staging leaves in one directory from
+  # several, a later DIR winning a name, sorted by name as the staged dir is.
+  # Extra find arguments follow a --.
+  merged() {
+    local -a dirs=() args=(); local d f
+    while (( $# )) && [[ $1 != -- ]]; do dirs+=("$1"); shift; done
+    shift; args=("$@")
+    local -A by=()
+    for d in "${dirs[@]}"; do
+      while IFS= read -r f; do [[ -n $f ]] && by[${f##*/}]=$f; done < <(list_files "$d" "$MAX_DIR_ENTRIES" "${args[@]}")
+    done
+    for f in "${!by[@]}"; do printf '%s\t%s\n' "$f" "${by[$f]}"; done | sort | cut -f2-
+  }
+
+  # Backgrounds: the user's per-theme dir first, then the staged theme's own,
+  # sorted -- the order theme-set cycles them in.
+  local -a bgdirs=()
+  for l in "${lays[@]}"; do bgdirs+=("$l/backgrounds"); done
   bgs=$( { list_files "$user_bgs/$name" "$MAX_BACKGROUNDS" "${image_find[@]}"
-           list_files "$path/backgrounds" "$MAX_BACKGROUNDS" "${image_find[@]}"; } | head -n "$MAX_BACKGROUNDS" )
+           merged "${bgdirs[@]}" -- "${image_find[@]}"; } | head -n "$MAX_BACKGROUNDS" )
   [[ -n $preview ]] || preview=$(head -n1 <<<"$bgs")
   [[ -n $preview ]] && pkey=$(image_key "$preview")
   while IFS= read -r b; do [[ -n $b ]] && bgkeys+="$(image_key "$b")"$'\n'; done <<<"$bgs"
@@ -176,11 +230,18 @@ resolve() {
   # still is a looping wallpaper in stock's rotation, not an intro, and is not
   # read. Both intros dirs are inside ALLOWED_ROOTS: same list_files, same
   # ceilings, same descriptor-bound reads downstream.
+  #
+  # The staged theme's intros/ is merged from every layer like its stills, so
+  # a theme still pairs by name across layers; the user's per-theme dir is a
+  # directory of its own and pairs only within itself.
   local vk v bstem ext
-  local -A vids=()
-  while IFS= read -r v; do [[ -n $v ]] && vids[$v]=1; done < <(
-    LIST_BYTES=$MAX_VIDEO_BYTES list_files "$user_bgs/$name/intros" "$MAX_BACKGROUNDS" "${video_find[@]}"
-    LIST_BYTES=$MAX_VIDEO_BYTES list_files "$path/backgrounds/intros" "$MAX_BACKGROUNDS" "${video_find[@]}")
+  local -A uvids=() tvids=()
+  while IFS= read -r v; do [[ -n $v ]] && uvids[${v##*/}]=$v; done < <(
+    LIST_BYTES=$MAX_VIDEO_BYTES list_files "$user_bgs/$name/intros" "$MAX_BACKGROUNDS" "${video_find[@]}")
+  local -a indirs=()
+  for l in "${lays[@]}"; do indirs+=("$l/backgrounds/intros"); done
+  while IFS= read -r v; do [[ -n $v ]] && tvids[${v##*/}]=$v; done < <(
+    LIST_BYTES=$MAX_VIDEO_BYTES merged "${indirs[@]}" -- "${video_find[@]}" | head -n "$MAX_BACKGROUNDS")
   local vkeys=""
   while IFS= read -r b; do
     [[ -n $b ]] || continue
@@ -188,8 +249,8 @@ resolve() {
     case ${b,,} in
       *.jpg | *.jpeg | *.png | *.bmp | *.webp)
         for ext in "${intro_exts[@]}"; do
-          v="${b%/*}/intros/$bstem.$ext"
-          [[ -n ${vids[$v]:-} ]] && { vk=$v; break; }
+          if [[ $b == "$user_bgs/$name/"* ]]; then v=${uvids[$bstem.$ext]:-}; else v=${tvids[$bstem.$ext]:-}; fi
+          [[ -n $v ]] && { vk=$v; break; }
         done ;;
     esac
     bgvids+="$vk"$'\n'
@@ -233,7 +294,7 @@ for entry in "user:$user_themes" "stock:$stock_themes"; do
   while IFS= read -r -d '' path; do
     name=${path##*/}
     valid_name "$name" && [[ -d $path ]] || continue
-    printf '%s\t%s\t%s\t%s\n' "$name" "$(sig "$path")" "$path" "$src"
+    printf '%s\t%s\t%s\t%s\n' "$name" "$(sig "$path" "$src")" "$path" "$src"
   done < <(find -H "$dir" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) -print0 2>/dev/null | head -z -n "$MAX_DIR_ENTRIES" | sort -z)
 done | head -n "$MAX_THEMES" >"$rows"
 

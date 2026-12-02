@@ -78,11 +78,12 @@ Item {
   property bool liftPending: false
   readonly property int holdFloorMs: 180
 
-  // When the chosen background has an intro, omarchy-theme-set plays it (see
-  // apply.sh) and the desktop under the black is not our still: the shell holds
-  // a cover of the outgoing wallpaper until OWE reports the clip moving, then
-  // fades it over 420 ms. Lifting on the link would uncover the old wallpaper,
-  // so while the shell answers themeIntroStatus "pending" the black holds, and
+  // When the chosen background has an intro, stock plays it (omarchy-theme-set
+  // for a new theme, omarchy-theme-bg-set for the current one; see apply.sh)
+  // and the desktop under the black is not our still: the shell holds a cover
+  // of the outgoing wallpaper until OWE reports the clip moving, then fades it
+  // over 420 ms. Lifting on the link would uncover the old wallpaper, so while
+  // land.sh reports the cover "pending" the black holds, and
   // then lifts straight onto the playing clip — the stage is dropped first,
   // because its still is the clip's last frame, not what is on screen. A shell
   // without that IPC never answers "pending", and the link alone decides.
@@ -1048,14 +1049,20 @@ Item {
     applyTarget = bg
     Quickshell.execDetached(args)
 
+    // apply.sh leaves the desktop alone when the theme and background are the
+    // ones already showing, and the link may name a staged copy that never
+    // matches the source path, so there is nothing to wait for.
+    var unchanged = bg && t.name === currentTheme
+      && Model.backgroundIndexOf(t, bg) === Model.backgroundIndexOf(t, currentBackground)
+
     // Start the dip immediately; the swap gets to land inside the black.
     dipDown.restart()
-    if (bg) { landPoll.restart(); landDeadline.restart() }
+    if (bg && !unchanged) { landPoll.restart(); landDeadline.restart() }
     else landed()   // no background to change; nothing to wait for
   }
 
-  // omarchy-theme-bg-set writes the current-background symlink before it asks
-  // the shell to swap, so the link resolving to our choice is the go signal —
+  // apply.sh moves the current-background link once the shell already shows
+  // our choice, so the link resolving to it is the go signal —
   // unless an intro is pending, which outranks it (see introSeen).
   // Nothing else about the swap is observable from out here — the decode and
   // the shell's own reveal both finish unseen, which is exactly what the black
