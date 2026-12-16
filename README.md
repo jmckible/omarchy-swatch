@@ -21,11 +21,13 @@ Plugin id `jmckible.swatch`. MIT. Not affiliated with Omarchy or 37signals.
 omarchy plugin add https://github.com/jmckible/omarchy-swatch.git --enable
 ```
 
-Then route the theme hotkey (`Super+Shift+Ctrl+Space`) and _Style > Theme_ to Swatch by adding to `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+Then route the theme hotkey (`Super+Shift+Ctrl+Space`) and _Appearance > Theme_ to Swatch by adding to `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
 
 ```jsonc
-"style.theme": {"action": "omarchy-shell shell toggle jmckible.swatch"}
+"appearance.theme": {"icon":"󰸌","label":"Theme","aliases":["theme","themes"],"action":"omarchy-shell shell toggle jmckible.swatch"},
 ```
+
+Keep the whole row: the hotkey finds it through the `theme` alias, and Omarchy does not carry the stock icon, label or aliases over to an override. Before Omarchy 4.5 the id was `style.theme`.
 
 Remove that line to get the stock picker back. Swatch never edits your desktop configuration or theme files.
 
@@ -81,7 +83,7 @@ theme=$(~/.config/omarchy/plugins/jmckible.swatch/pick.sh) && omarchy theme set 
 omarchy plugin remove jmckible.swatch --yes
 ```
 
-Then delete the `"style.theme"` line you added to `~/.config/omarchy/extensions/omarchy-menu.jsonc` to restore the stock picker, and optionally the cache at `~/.cache/omarchy/swatch/`. Personal choices remain in `~/.local/state/omarchy/swatch/` (or `$XDG_STATE_HOME/omarchy/swatch/`); optionally remove that directory too.
+Then delete the `"appearance.theme"` line you added to `~/.config/omarchy/extensions/omarchy-menu.jsonc` to restore the stock picker, and optionally the cache at `~/.cache/omarchy/swatch/`. Personal choices remain in `~/.local/state/omarchy/swatch/` (or `$XDG_STATE_HOME/omarchy/swatch/`); optionally remove that directory too.
 
 ## Develop
 
