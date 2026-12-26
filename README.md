@@ -2,9 +2,9 @@
 
 A theme picker for [Omarchy](https://omarchy.org) that tries the theme on.
 
-The candidate's wallpaper fills the screen, edge to edge. The shell — bar, menus, notifications, the picker itself — retints to its palette as you scrub, so what you land on is already wearing the theme. The only chrome that isn't the theme is a filmstrip under a fixed playhead.
+The candidate's wallpaper takes the stage between two slanted seams, with a sliver of the theme on either side. It sits exactly where your desktop will put it, so pressing `Enter` just slides the seams off the edges and leaves the wallpaper in place. The shell — bar, menus, notifications, the picker itself — retints to its palette as you scrub, so what you land on is already wearing the theme. A filmstrip running through a fixed gate shows the rest of the collection.
 
-Built to stay instant at any collection size: an incremental index of every `colors.toml`, cards painted from the palette before any image decodes, a recycled filmstrip, and at most five screen-size wallpapers resident at once.
+Built to stay instant at any collection size: an incremental index of every `colors.toml`, cards painted from the palette before any image decodes, a recycled filmstrip, and only a handful of screen-size wallpapers resident at once.
 
 Plugin id `jmckible.swatch`. MIT. Not affiliated with Omarchy or 37signals.
 
@@ -37,8 +37,8 @@ Requires `jq`, `vips` and `python3` (all ship with Omarchy). Wallpaper previews 
 
 | Key | Action |
 |---|---|
-| `←` `→` or `h` `l` | Previous / next theme |
-| `↑` `↓` or `k` `j` | Previous / next background |
+| `←` `→` or `h` `l` | Previous / next theme (the seams slide) |
+| `↑` `↓` or `k` `j` | Previous / next background (wipes in place) |
 | `PgUp` `PgDn` `Home` `End` | Jump |
 | `Space` or `/` | Enter text search (or click the search field) |
 | `Enter` / double-click | Apply (`omarchy theme set`, plus `bg set` if you picked a background) |

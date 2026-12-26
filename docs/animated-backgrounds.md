@@ -44,8 +44,8 @@ the still was just removed from, so it always returns `-1`.
 
 The handoff goes too. No `videoTheme` replay-suppression state, no `EndOfMedia`
 fade into the still. The scrub wipes stay exactly as built; only what the stage
-renders changes. Apply-time motion→still is already covered by the exit through
-black.
+renders changes. At apply time the clip pauses and dissolves into its still
+while the seams open (see below).
 
 ## Upstream intros (#9639)
 
@@ -103,7 +103,8 @@ fades that cover over 420 ms. Lifting on the link would uncover the old
 wallpaper. So `land.sh` also asks `omarchy-shell shell themeIntroStatus
 <token>` — the probe theme-set itself polls, the token being the staged theme
 dir's `%d:%i`, asked of `next-theme` and `current/theme` because `mv` keeps the
-inode across the swap — and while it answers `pending` the black holds (8 s
+inode across the swap — and once it answers `pending` the screen goes to black,
+which otherwise the exit never does, and holds there while it still does (8 s
 ceiling; the shell's own fallback is 10 s). Then the stage is dropped and the
 black lifts straight onto the playing clip; our still is the clip's *last*
 frame, so crossfading it over a clip that has just started would be the seam.
@@ -258,17 +259,22 @@ This is the whole transition question. The seam is at the *opposite* end from
 the still: a DEPART clip starts pixel-identical to what is already on screen and
 jumps at its end; an ARRIVE clip jumps at its start and ends pixel-identical.
 
-So **no cross-fade is wanted at either seam.** At the matching end it would be a
+So **no cross-fade is wanted at either seam while browsing.** At the matching end it would be a
 no-op — the two images are the same frame (`last-horizon` scores literally
 0.00). At the jumping end it dissolves two genuinely different views of one
 scene, which ghosts any moving subject; that is the same reason the scrub
 transition is a masked wipe and not a dissolve.
 
-The seams are also already covered. Scrubbing onto a background reveals the
-incoming content through the wipe, which masks a clip's start exactly as it
-masks a still's; leaving on apply goes through the blackout. Both existing
-mechanisms sit precisely where the jumps are, so playing a clip needs no new
-transition — only a decision about when it starts.
+The jumps are also already covered. A background step reveals the incoming
+content through the wipe, which masks a clip's start exactly as it masks a
+still's. Between themes each clip is cut by the same slanted seams as its still:
+the outgoing one leaves with its panel and the incoming one is uncovered with
+its own.
+
+Leaving on apply is the exception that takes a dissolve. A clip stopped partway
+matches neither end, nothing covers it any more, and cutting to the still is a
+visible jump, so it pauses and fades over 360 ms while the seams open. Paused is
+what keeps the ghosting tolerable: nothing in either picture is moving.
 
 Reversing an ARRIVE clip turns it into a DEPART clip, which would make every
 clip start seamlessly. Whether that is usable is content-dependent: a camera
@@ -303,7 +309,7 @@ binding or a timer that evaluates later. Both fixes here do the latter.
 On a dwell, not on landing: scrubbing lands a background every ~160 ms, and
 starting a decode on each would thrash for nothing anyone could see. `Timer`
 `videoDwell` (420 ms) arms it, every move disarms it, and `applying` kills it —
-a clip still running under the exit defocus would be motion inside the blur.
+the clip freezes and dissolves into its still while the seams open.
 
 It plays once and holds on its final frame rather than looping. 73 of the 77
 clips are ARRIVE, so their final frame *is* the still: holding there is already
