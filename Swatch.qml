@@ -243,7 +243,11 @@ Item {
   // open even on a background that had been warm seconds earlier. Which clips
   // are slotted is what bounds this, not when they may open; scrubRapid is
   // handled in stageVideo, which simply declines to restage mid-burst.
-  readonly property bool videoSlotsLoadable: opened && !applying
+  readonly property bool videoSlotsLoadable: opened && (!applying || exitClip > 0)
+  // On Enter the clip stops where it is and dissolves into its still while the
+  // seams open. Its player has to outlive that: closing it blanks the frame,
+  // and the picture would jump to the still in full view.
+  property real exitClip: 1
   readonly property var ansi: Model.ansi(selected)
   readonly property color bg: selected ? selected.colors.background || "#101315" : "#101315"
   readonly property color fg: selected ? selected.colors.foreground || "#cacccc" : "#cacccc"
@@ -318,6 +322,7 @@ Item {
     chromeOpacity = 1
     previewsQuiet = false
     blackout = 0
+    exitClip = 1
     liftPending = false
     introSeen = false
     introWaiting = false
@@ -1034,6 +1039,7 @@ Item {
 
     seamsIn.stop()
     seamsOut.restart()
+    clipOut.restart()
     if (bg && !unchanged) { landPoll.restart(); landDeadline.restart() }
     else landed()   // no background to change; nothing to wait for
   }
@@ -1097,11 +1103,12 @@ Item {
 
   function cancelExit() {
     landPoll.stop(); landDeadline.stop(); introDeadline.stop()
-    seamsIn.stop(); seamsOut.stop(); toBlack.stop(); liftUp.stop()
+    seamsIn.stop(); seamsOut.stop(); toBlack.stop(); liftUp.stop(); clipOut.stop()
     liftPending = false
   }
 
   NumberAnimation { id: seamsOut; target: root; property: "seamOpen"; to: 1; duration: 420; easing.type: Easing.InOutCubic; onFinished: root.liftIfPending() }
+  NumberAnimation { id: clipOut; target: root; property: "exitClip"; to: 0; duration: 360; easing.type: Easing.InOutQuad }
   NumberAnimation { id: toBlack; target: root; property: "blackout"; to: 1; duration: 260; easing.type: Easing.InQuad; onFinished: root.liftIfPending() }
 
   SequentialAnimation {
@@ -1395,7 +1402,7 @@ Item {
               asynchronous: true
               source: "VideoStage.qml"
               opacity: status !== Loader.Ready || !item ? 0
-                : live ? (item.showing ? 1 : 0)
+                : live ? (root.applying ? (item.framed ? root.exitClip : 0) : item.showing ? 1 : 0)
                        : (outgoing && item.framed ? 1 : 0)
               visible: opacity > 0
               // Revealed by the same sweep as the still it belongs to, rather than
@@ -1423,7 +1430,7 @@ Item {
               // either — it cuts once videoHandoff lapses, by which time the
               // incoming clip is opaque on top of it and the cut cannot be seen.
               Behavior on opacity {
-                enabled: !root.wiping && videoSlot.live
+                enabled: !root.wiping && !root.applying && videoSlot.live
                 NumberAnimation { duration: 140; easing.type: Easing.InOutQuad }
               }
               onMotionChanged: root.syncVideoMoving()
