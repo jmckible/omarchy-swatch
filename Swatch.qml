@@ -8,8 +8,8 @@ import qs.Commons
 import qs.Commons as Commons
 import "SwatchModel.js" as Model
 
-// Swatch: try the theme on. The candidate's wallpaper fills the screen, the
-// shell retints to its palette while you scrub, and a filmstrip running through
+// Swatch: try the theme on. The candidate's wallpaper takes the stage between
+// two slanted seams, a sliver of each neighbour outside them; the shell retints to its palette while you scrub, and a filmstrip running through
 // a fixed gate is the only chrome that isn't the theme itself.
 Item {
   id: root
@@ -68,12 +68,11 @@ Item {
   property bool applying: false
   property string applyTarget: ""   // the background we are waiting to see land
 
-  // Exit: the preview defocuses into black, holds there while the real swap
-  // lands underneath, then resolves back out sharp onto a desktop it already
-  // matches. Black is the only element that reads against a matching image —
-  // and while it is up nothing can look wrong, so the hold absorbs a late swap
-  // or a slow decode instead of us betting a constant on them.
-  property real exitBlur: 0
+  // Exit: the seams slide off both edges and leave the wallpaper alone on the
+  // screen. It never moves while they do — every panel is fitted to the full
+  // screen and only clipped — so what is left is already the desktop that is a
+  // moment away, and it stays up, opaque, until the real swap has landed under
+  // it. Black is only for an intro, where the desktop underneath is not our still.
   property real blackout: 0
   property bool liftPending: false
   readonly property int holdFloorMs: 180
@@ -82,8 +81,8 @@ Item {
   // for a new theme, omarchy-theme-bg-set for the current one; see apply.sh)
   // and the desktop under the black is not our still: the shell holds a cover
   // of the outgoing wallpaper until OWE reports the clip moving, then fades it
-  // over 420 ms. Lifting on the link would uncover the old wallpaper, so while
-  // land.sh reports the cover "pending" the black holds, and
+  // over 420 ms. Lifting on the link would uncover the old wallpaper, so when
+  // land.sh reports the cover "pending" the screen goes to black, holds, and
   // then lifts straight onto the playing clip — the stage is dropped first,
   // because its still is the clip's last frame, not what is on screen. A shell
   // without that IPC never answers "pending", and the link alone decides.
@@ -95,48 +94,69 @@ Item {
   // one, so the motion itself says which list you are moving through.
   property string scrubAxis: "theme"
   property int scrubDir: 1
-  property bool scrubArmed: false
   property bool viewReady: false
   property bool rebuilding: false
   // True from open() until the first wallpaper has actually been shown, so
   // that one hand-off is a cut rather than a transition. See the slot Behavior.
   property bool landing: false
-  property bool scrubQuick: false   // already mid-wipe: don't queue another
+  property bool scrubQuick: false   // a jump or a burst, not a deliberate step
 
-  // A luma wipe: one greyscale map, one threshold swept across it. The map is
-  // what makes the look — a gradient is a hard-edged wipe, a radial one is an
-  // iris, a noise field is a burn — so the effect is chosen by picking a map,
-  // not by writing another animation. maskSpreadAtMin is the softness of the
-  // leading edge, which is most of the difference between cheap and expensive.
-  property string wipeFrom: ""
+  // The stage is a carousel cut by slanted seams: the selected theme between
+  // two of them, a dimmed sliver of each neighbour outside. Panels sit at
+  // integer positions on an endless line. `seamTarget` is the selected one and
+  // `seamPos` is where the view has got to, so a move is one number chasing
+  // another, and a key pressed mid-move retargets the slide instead of
+  // cancelling it. Panel v spans seamX(v - seamPos) to seamX(v + 1 - seamPos).
+  property int seamTarget: 0
+  property real seamPos: 0
+  property real seamOpen: 1     // 1: seams off both edges, the wallpaper alone
+  readonly property int seamMs: scrubRapid ? 170 : 300
+  readonly property real seamLean: panel.height * rake / 2
+  readonly property int seamBand: sp(6)
+  // At mid-height. Never narrower than the lean, or the bottom of the left
+  // sliver and the top of the right one would taper to nothing.
+  readonly property real sliver: Math.max(panel.width * 0.06, seamLean + sp(10))
+  function seamX(d) {
+    var off = seamLean + seamBand
+    var a = sliver + (-off - sliver) * seamOpen
+    var b = panel.width - a
+    if (d <= -1) return -off
+    if (d <= 0) return -off + (a + off) * (d + 1)
+    if (d <= 1) return a + (b - a) * d
+    if (d <= 2) return b + (panel.width + off - b) * (d - 1)
+    return panel.width + off
+  }
+  NumberAnimation { id: seamRun; target: root; property: "seamPos"; to: root.seamTarget; easing.type: Easing.OutCubic; onFinished: root.stageBackground() }
+  NumberAnimation { id: seamsIn; target: root; property: "seamOpen"; to: 0; duration: 320; easing.type: Easing.OutCubic }
+
+  // One step in `dir`, however far the selection jumped. The view may trail the
+  // target by one panel at most, which is what lets five panels cover it: a
+  // held arrow drops distance rather than queueing it.
+  function slideSeams(dir) {
+    seamRun.stop()
+    var to = seamTarget + dir
+    seamPos = viewReady ? Math.max(to - 1, Math.min(to + 1, seamPos)) : to
+    seamTarget = to
+    if (!viewReady) return
+    seamRun.duration = seamMs
+    seamRun.start()
+  }
+
+  // Backgrounds wipe inside the centre panel: an alpha ramp and one threshold
+  // swept across it. maskSpreadAtMin is the softness of the leading edge.
   property real wipeT: 0
   property bool wiping: false
-  property string wipeMap: "gradient"        // gradient | iris | burn
 
   // The strip lands in 160 ms, and it is the thing your hand is driving, so a
   // wipe much longer than that stops being the same gesture and becomes an
   // animation you wait through. Duration tracks how fast you are moving, and
   // the edge softens as it shortens — a hard line at speed is a strobe, a wide
-  // soft band at speed still reads as a sweep. Character comes from the edge,
-  // not from the clock.
+  // soft band at speed still reads as a sweep.
   property double lastMoveAt: 0
   property bool scrubRapid: false
-  // Both axes wipe; the difference is the edge, not the mechanism. A theme is a
-  // different world arriving, so it gets a defined edge. A background is the
-  // same theme one frame further along its own strip, so it gets a wide soft
-  // one that reads as a dissolve with a direction rather than as a cut.
-  readonly property bool wipingBg: scrubAxis === "bg"
-  readonly property int wipeMs: scrubRapid ? 140 : (wipingBg ? 220 : 240)
-  readonly property real wipeSpread: wipeMap === "iris"
-    ? (scrubRapid ? 0.34 : 0.16)
-    : wipingBg ? (scrubRapid ? 0.42 : 0.34)
-               : (scrubRapid ? 0.30 : 0.12)
+  readonly property int wipeMs: scrubRapid ? 140 : 220
+  readonly property real wipeSpread: scrubRapid ? 0.42 : 0.34
 
-  // A theme change is the bar's to make: the crossfade waits until the bar is
-  // most of the way across and then happens fast enough to read as a cut. Held
-  // arrow keys fall back to a plain quick blend — a bar per keypress is a mess.
-  readonly property int fadeMs: scrubAxis === "bg" ? 150 : (scrubQuick ? 110 : 90)
-  readonly property int fadeDelayMs: (scrubAxis === "bg" || scrubQuick) ? 0 : 170
   // Everything that isn't the wallpaper. It goes the moment a choice is
   // committed, leaving the candidate's wallpaper and the real bar — which is
   // the desktop that is a moment away. Instant on open (the Behavior is armed
@@ -206,6 +226,10 @@ Item {
   // The live key as stageVideo last staged it, so it can tell a real hand-off
   // from being called again about the same background.
   property string videoLiveKey: ""
+  // Which panel each of those two belongs to: a clip is cut by the same seams
+  // as its still, so the outgoing one leaves with its panel.
+  property int videoPrevSeam: 0
+  property int videoLiveSeam: 0
   // A hand-off is in flight, so the outgoing clip keeps the screen opaque under
   // the incoming one. Sized to outlast the longer of the wipe and the off-wipe
   // fade, plus the worst case where the incoming clip was cold and had to open
@@ -224,16 +248,22 @@ Item {
   readonly property color bg: selected ? selected.colors.background || "#101315" : "#101315"
   readonly property color fg: selected ? selected.colors.foreground || "#cacccc" : "#cacccc"
   readonly property color accent: selected ? selected.colors.accent || fg : fg
+  // The seams stay on screen across a move, so theirs blend instead of snapping.
+  property color seamGround: bg
+  property color seamAccent: accent
+  Behavior on seamGround { enabled: root.viewReady; ColorAnimation { duration: 200 } }
+  Behavior on seamAccent { enabled: root.viewReady; ColorAnimation { duration: 200 } }
 
-  // Wallpaper slots: the selected background plus its neighbours stay
-  // decoded in fixed Image items (the pixmap cache won't hold screen-size
-  // images for us), so scrubbing never waits on a decode it already did.
-  // Slots hold cache keys; what they show is the stage copy thumbs.sh made.
-  readonly property int slotCount: 5
-  property var slots: ["", "", "", "", ""]
-  property var slotAge: [0, 0, 0, 0, 0]
-  property int tick: 0
-  property string shownKey: ""
+  // The wallpaper of each panel, by cache key. Five fixed items take turns: the
+  // one holding position v keeps it, image and all, until the view has moved
+  // past, and is then handed the next position coming in from the other side.
+  readonly property int panelCount: 5
+  property var panelKeys: ["", "", "", "", ""]
+  function panelOf(seam) { return ((seam % panelCount) + panelCount) % panelCount }
+  function seamOf(index) {
+    var first = seamTarget - 2
+    return first + (((index - first) % panelCount) + panelCount) % panelCount
+  }
 
   // Metrics are frozen per open. A candidate's shell.toml may carry a spacing
   // scale or font sizes; the live preview applies them and the shell around
@@ -287,15 +317,13 @@ Item {
     applyTarget = ""
     chromeOpacity = 1
     previewsQuiet = false
-    exitBlur = 0
     blackout = 0
     liftPending = false
     introSeen = false
     introWaiting = false
-    scrubArmed = false
     scrubQuick = false
     scrubRapid = false   // a stale burst flag would suppress the first clip load
-    // Nothing carries across opens: the slots are re-filled by the landing's own
+    // Nothing carries across opens: the clip slots are re-filled by the landing's own
     // stageVideo, and a key left over from last time would hold a player open
     // for a background this open may never reach.
     videoSlots = ["", "", "", ""]
@@ -306,9 +334,10 @@ Item {
     videoHandoffHold.stop()
     viewReady = false
     landing = true       // the first wallpaper of this open is a cut, not a fade
-    wipeRun.stop(); wiping = false; wipeFrom = ""
+    seamRun.stop()
+    seamPos = seamTarget
+    seamOpen = 1
     stage.opacity = 0
-    wallpaperLayer.scale = 1
     freezeMetrics()
     searching = false
     filterText = ""
@@ -403,21 +432,19 @@ Item {
   Timer { id: openingDeadline; interval: 5000; onTriggered: root.revealOpening(true) }
   function revealOpening(fallback) {
     if (!opened || viewReady) return
-    var slot = slots.indexOf(selectedKey)
-    var item = slot < 0 ? null : wallpapers.itemAt(slot)
+    var item = wallpapers.itemAt(panelOf(seamTarget))
     if (!fallback && (!openingIndexReady || !preferencesReady || rebuilding
-        || (selectedKey && (!item || !item.fullReady)))) return
+        || (selectedKey && (!item || item.key !== selectedKey || !item.fullReady)))) return
     strip.forceLayout()
     bgStrip.forceLayout()
     if (selectedIndex >= 0) strip.positionViewAtIndex(selectedIndex, ListView.Center)
     if (bgIndex >= 0) bgStrip.positionViewAtIndex(bgIndex, ListView.Beginning)
-    if (item && item.ready) setShown(selectedKey)
     Qt.callLater(function() {
       if (!root.opened) return
       stage.opacity = 1
       root.viewReady = true
       root.landing = false
-      root.scrubArmed = true
+      seamsIn.restart()
       openingPoll.stop()
       openingDeadline.stop()
     })
@@ -503,6 +530,11 @@ Item {
   function curationStatus() { return JSON.stringify({available: true, ready: preferencesReady, favorites: preferences.favorites.length, viewReady: viewReady}) }
 
   // Side-effect-free. Where the last exit got to in waiting for a desktop intro.
+  function seamStatus() {
+    var keys = []
+    for (var i = 0; i < panelCount; i++) keys.push(seamOf(i) + ":" + panelKeys[i].slice(0, 8))
+    return JSON.stringify({target: seamTarget, pos: seamPos, open: seamOpen, wiping: wiping, panels: keys})
+  }
   function introStatus() { return JSON.stringify({seen: introSeen, waiting: introWaiting}) }
 
   // Side-effect-free, like curationStatus. Whether a clip plays inside the wipe
@@ -512,7 +544,7 @@ Item {
   function videoStatus() {
     var out = []
     for (var i = 0; i < videoSlotCount; i++) {
-      var l = videoStages.itemAt(i)
+      var c = videoStages.itemAt(i), l = c ? c.loader : null
       var key = videoSlots[i]
       out.push({
         key: key ? key.slice(0, 8) : "",
@@ -677,7 +709,7 @@ Item {
     lastMoveAt = now
     scrubAxis = axis
     scrubDir = dir
-    scrubQuick = wiping
+    scrubQuick = scrubRapid
     disarmVideo()
   }
 
@@ -783,16 +815,18 @@ Item {
     if (!rows.length) return
     var next = wrap ? Model.wrap(selectedIndex + delta, rows.length) : Model.clamp(selectedIndex + delta, rows.length)
     if (next === selectedIndex) return
-    noteMove("theme", delta < 0 ? -1 : 1)
-    selectTheme(next)
+    var dir = delta < 0 ? -1 : 1
+    noteMove("theme", dir)
+    selectTheme(next, dir)
   }
 
   function jumpTo(index) {
     if (!rows.length) return
     var next = Model.clamp(index, rows.length)
     if (next === selectedIndex) return
-    noteMove("theme", next < selectedIndex ? -1 : 1)
-    selectTheme(next)
+    var dir = next < selectedIndex ? -1 : 1
+    noteMove("theme", dir)
+    selectTheme(next, dir)
   }
 
   // A theme change is two assignments, and between them selectedKey is the new
@@ -801,12 +835,15 @@ Item {
   // decode nobody sees, which evicts the first background preloaded for
   // exactly this move. Hold the handlers off until both have landed.
   property bool selecting: false
-  function selectTheme(index) {
+  function selectTheme(index, dir) {
+    if (index === selectedIndex) return
+    if (!dir) { dir = index < selectedIndex ? -1 : 1; noteMove("theme", dir) }   // a click or a flick
     selecting = true
     selectedIndex = index
     bgIndex = 0
     selecting = false
     if (!opened) return
+    slideSeams(dir)
     stageBackground()
     stageVideo()
     disarmVideo()
@@ -829,61 +866,24 @@ Item {
 
   onSelectedKeyChanged: if (opened) stageBackground()
 
+  // Hand each panel its key: the selection in the middle, and two themes out on
+  // either side by their first background. The strip wraps, so the slivers do.
+  // slideSeams has already run by now, which is what tells a panel being
+  // recycled off screen from one changing under your eyes.
   function stageBackground() {
-    if (selecting) return
-    var want = [selectedKey]
-    for (var d = 1; d <= 2; d++) {
-      if (rows[selectedIndex + d]) want.push(Model.keyAt(rows[selectedIndex + d], 0))
-      if (rows[selectedIndex - d]) want.push(Model.keyAt(rows[selectedIndex - d], 0))
+    if (selecting || !selected) return
+    var keys = panelKeys.slice(), n = rows.length
+    for (var d = -2; d <= 2; d++) {
+      var at = panelOf(seamTarget + d)
+      if (d === 0) { keys[at] = selectedKey; continue }
+      var t = n > 1 ? rows[Model.wrap(selectedIndex + d, n)] : null
+      // The panel you just left may be showing another of its backgrounds. It
+      // closes on that one; seamRun calls back here once it is a sliver.
+      if (seamRun.running && t && (t.bgKeys || []).indexOf(keys[at]) !== -1) continue
+      keys[at] = Model.keyAt(t, 0)
     }
-    var s = slots.slice(), age = slotAge.slice()
-    tick += 1
-    for (var w = 0; w < want.length; w++) {
-      var path = want[w]
-      if (!path) continue
-      var at = s.indexOf(path)
-      if (at === -1) {
-        // Evict the slot that is neither wanted, nor on screen, nor recently
-        // used. "On screen" has to be part of it: a slot keeps painting for up
-        // to fadeDelayMs + fadeMs after it stops being the outgoing side of a
-        // wipe, and reusing it inside that window swaps the picture under a
-        // running fade — so you watch a theme two places away fade out, having
-        // never selected it.
-        var victim = -1, oldest = Infinity, i
-        for (i = 0; i < s.length; i++) {
-          if (want.indexOf(s[i]) !== -1) continue
-          if (s[i] && (s[i] === shownKey || s[i] === wipeFrom)) continue
-          if (age[i] < oldest) { oldest = age[i]; victim = i }
-        }
-        // Nothing spare: take a slot from a lower-priority preload, never from
-        // the screen. Leaving a background other than a theme's first wants
-        // five keys, none of them the one being shown, and this used to hand
-        // that slot to the last of them — so the far neighbour's wallpaper
-        // loaded into an opaque slot and sat there for fadeDelayMs + fadeMs.
-        // On-screen slots number at most two, so the selected key always finds
-        // room; a preload that does not simply waits for the next move.
-        if (victim === -1) {
-          var lowest = w
-          for (i = 0; i < s.length; i++) {
-            if (s[i] && (s[i] === shownKey || s[i] === wipeFrom)) continue
-            var rank = want.indexOf(s[i])
-            if (rank > lowest) { lowest = rank; victim = i }
-          }
-        }
-        if (victim === -1) continue
-        s[victim] = path
-        at = victim
-      }
-      age[at] = tick + (want.length - w)
-    }
-    slots = s
-    slotAge = age
-    var slot = slots.indexOf(selectedKey)
-    var item = slot === -1 ? null : wallpapers.itemAt(slot)
-    if (item && item.ready) setShown(selectedKey)
+    panelKeys = keys
   }
-
-  function slotReady(key) { if (key && key === selectedKey) setShown(key) }
 
   // ------------------------------------------------------------------- clips
 
@@ -916,11 +916,14 @@ Item {
     // and dropped the outgoing clip's player while it was still fading.
     if (liveKey !== videoLiveKey) {
       videoPrevKey = videoLiveKey
+      videoPrevSeam = videoLiveSeam
       videoLiveKey = liveKey
       // Only a real hand-off between two clips needs the hold. Arriving from a
       // still-only background has nothing to hold, and leaving for one should
       // let the outgoing clip go rather than pinning it over its successor.
-      if (videoPrevKey !== "" && liveKey !== "") {
+      // Between themes it holds regardless: it is in a panel of its own, and
+      // dropping it would cut to the still while that panel is still closing.
+      if (videoPrevKey !== "" && (liveKey !== "" || videoPrevSeam !== seamTarget)) {
         videoHandoff = true
         videoHandoffHold.restart()
       } else {
@@ -928,6 +931,7 @@ Item {
         videoHandoffHold.stop()
       }
     }
+    videoLiveSeam = seamTarget
     var want = []
     function add(k) { if (k && want.indexOf(k) === -1) want.push(k) }
     add(liveKey)
@@ -949,7 +953,7 @@ Item {
 
   Timer {
     id: videoHandoffHold
-    interval: 320
+    interval: 340
     onTriggered: root.videoHandoff = false
   }
 
@@ -958,7 +962,7 @@ Item {
   function syncVideoMoving() {
     var any = false
     for (var i = 0; i < videoSlotCount; i++) {
-      var l = videoStages.itemAt(i)
+      var c = videoStages.itemAt(i), l = c ? c.loader : null
       if (l && l.motion) { any = true; break }
     }
     videoMoving = any
@@ -972,37 +976,10 @@ Item {
     if (!key) return false
     for (var i = 0; i < videoSlotCount; i++) {
       if (videoSlots[i] !== key) continue
-      var l = videoStages.itemAt(i)
+      var c = videoStages.itemAt(i), l = c ? c.loader : null
       return !!(l && l.status === Loader.Ready && l.item && l.item.loaded)
     }
     return false
-  }
-
-  // The wipe needs both sides for its whole run, so the key being replaced is
-  // held rather than left to the slot bindings to forget. The decision is taken
-  // here, before shownKey moves: set `wiping` afterwards and the incoming slot
-  // gets one unmasked frame, which is the whole effect given away.
-  function setShown(key) {
-    if (!key || key === shownKey) return
-    var prev = shownKey
-    wipeFrom = prev
-    var moving = opened && viewReady && !applying && scrubArmed && !!prev
-    var wipe = moving && !scrubQuick && !wiping
-    if (wipe) {
-      wipeT = 1 + wipeSpread
-      wipeSweep.to = -wipeSpread
-      wipeSweep.duration = wipeMs
-      wiping = true
-    }
-    // A move arriving mid-wipe ends it rather than redirecting it: the sweep
-    // would otherwise carry on revealing a frame it never started on.
-    else if (wiping) { wipeRun.stop(); wiping = false; wipeFrom = "" }
-    shownKey = key
-    scrubArmed = true          // the first key of an open is a landing, not a move
-    // Cleared only after the instant swap has been applied, so the very next
-    // move animates normally.
-    if (landing && viewReady) Qt.callLater(function() { root.landing = false })
-    if (wipe) wipeRun.restart()
   }
 
   // ---------------------------------------------------------------- preview
@@ -1055,8 +1032,8 @@ Item {
     var unchanged = bg && t.name === currentTheme
       && Model.backgroundIndexOf(t, bg) === Model.backgroundIndexOf(t, currentBackground)
 
-    // Start the dip immediately; the swap gets to land inside the black.
-    dipDown.restart()
+    seamsIn.stop()
+    seamsOut.restart()
     if (bg && !unchanged) { landPoll.restart(); landDeadline.restart() }
     else landed()   // no background to change; nothing to wait for
   }
@@ -1065,8 +1042,8 @@ Item {
   // our choice, so the link resolving to it is the go signal —
   // unless an intro is pending, which outranks it (see introSeen).
   // Nothing else about the swap is observable from out here — the decode and
-  // the shell's own reveal both finish unseen, which is exactly what the black
-  // is for. We lift on the signal, not on a guess.
+  // the shell's own reveal both finish unseen, under a cover that already looks
+  // like the result. We lift on the signal, not on a guess.
 
   Timer { id: landPoll; interval: 100; repeat: true; onTriggered: if (!landProc.running) landProc.running = true }
   Timer { id: landDeadline; interval: 3000; onTriggered: root.landed() }
@@ -1087,7 +1064,7 @@ Item {
     if (lines.length < 3) return
     var pending = lines[2] === "pending"
     if (pending) {
-      introSeen = true
+      if (!introSeen) { introSeen = true; toBlack.restart() }
       if (!introWaiting) { introWaiting = true; landDeadline.stop(); introDeadline.restart() }
       return
     }
@@ -1105,70 +1082,39 @@ Item {
   // The shell's own fallback reveals after 10 s; ours gets out of the way first.
   Timer { id: introDeadline; interval: 8000; onTriggered: root.landed() }
 
-  // The lift can be asked for before the dip has finished — a background that
-  // was already current answers on the first poll — so it queues behind it.
+  // The lift can be asked for before the seams are out — a background that was
+  // already current answers at once — so it queues behind them.
   function requestLift() {
     if (!applying || liftUp.running) return
-    if (dipDown.running) { liftPending = true; return }
+    if (seamsOut.running || toBlack.running) { liftPending = true; return }
+    liftUp.restart()
+  }
+  function liftIfPending() {
+    if (!liftPending || seamsOut.running || toBlack.running) return
+    liftPending = false
     liftUp.restart()
   }
 
   function cancelExit() {
     landPoll.stop(); landDeadline.stop(); introDeadline.stop()
-    dipDown.stop(); liftUp.stop()
+    seamsIn.stop(); seamsOut.stop(); toBlack.stop(); liftUp.stop()
     liftPending = false
   }
 
-  // The phases have to be separated in time or they cancel each other out: run
-  // the blackout and the defocus on the same curve and the picture is already
-  // dark before the blur is worth looking at, which leaves a plain dip to black.
-  // So the defocus leads going down, and on the way back the black clears first
-  // and the picture sharpens long after it — asymmetric, because a fast collapse
-  // and a slow arrival is what makes it read as a decision rather than a fade.
-  ParallelAnimation {
-    id: dipDown
-    NumberAnimation { target: root; property: "exitBlur"; to: 1; duration: 300; easing.type: Easing.InQuad }
-    NumberAnimation { target: wallpaperLayer; property: "scale"; to: 1.10; duration: 460; easing.type: Easing.OutQuad }
-    SequentialAnimation {
-      PauseAnimation { duration: 200 }   // 200 ms of visible defocus before any black
-      NumberAnimation { target: root; property: "blackout"; to: 1; duration: 260; easing.type: Easing.InQuad }
-    }
-    onFinished: if (root.liftPending) { root.liftPending = false; liftUp.restart() }
-  }
+  NumberAnimation { id: seamsOut; target: root; property: "seamOpen"; to: 1; duration: 420; easing.type: Easing.InOutCubic; onFinished: root.liftIfPending() }
+  NumberAnimation { id: toBlack; target: root; property: "blackout"; to: 1; duration: 260; easing.type: Easing.InQuad; onFinished: root.liftIfPending() }
 
   SequentialAnimation {
     id: liftUp
     PauseAnimation { duration: root.holdFloorMs }
+    // After an intro the stage goes first: its still is the clip's last frame,
+    // not what is on screen, and only the black may clear over a moving clip.
     ScriptAction { script: if (root.introSeen) stage.opacity = 0 }
-    ParallelAnimation {
-      NumberAnimation { target: root; property: "blackout"; to: 0; duration: 300; easing.type: Easing.OutQuad }
-      NumberAnimation { target: root; property: "exitBlur"; to: 0; duration: 640; easing.type: Easing.OutCubic }
-      NumberAnimation { target: wallpaperLayer; property: "scale"; to: 1; duration: 640; easing.type: Easing.OutCubic }
-    }
-    // The cover is sharp again and identical to the desktop under it, so this
-    // last crossfade is invisible — the matching image finally paying off.
-    // (After an intro the stage is already gone and this is a no-op.)
-    NumberAnimation { target: stage; property: "opacity"; to: 0; duration: 160 }
+    NumberAnimation { target: root; property: "blackout"; to: 0; duration: root.introSeen ? 300 : 0; easing.type: Easing.OutQuad }
+    // The wallpaper is identical to the desktop under it, so all this fades in
+    // is the bar and the windows.
+    NumberAnimation { target: stage; property: "opacity"; to: 0; duration: 220 }
     onFinished: root.dismiss()
-  }
-
-  // ---------------------------------------------------------------- scrubbing
-
-  // Themes get the bar, which is the transition rather than a decoration over
-  // one: the crossfade behind it is delayed and short enough that the wallpaper
-  // changes while the bar is on top of the seam. Backgrounds get a quiet push
-  // along their own vertical axis and no bar — the smaller move, kept smaller.
-  //
-  // Constant velocity on purpose. Easing in and out is what makes a wipe read
-  // as a fade, and the bar starts and ends off-screen so there is nothing to
-  // ease into.
-  // The threshold runs from above the map's range to below it, so the reveal
-  // starts with nothing and finishes with everything. Constant velocity: an
-  // eased wipe reads as a fade.
-  SequentialAnimation {
-    id: wipeRun
-    NumberAnimation { id: wipeSweep; target: root; property: "wipeT"; easing.type: Easing.Linear }
-    ScriptAction { script: { root.wiping = false; root.wipeFrom = "" } }
   }
 
   // Answer pick.sh: the selection (empty on cancel) and the done marker.
@@ -1197,6 +1143,55 @@ Item {
     smooth: true
     onPathChanged: failedAt = -1
     onStatusChanged: if (status === Image.Error) failedAt = root.cacheGen
+  }
+
+  // Shows its children only between two seams, x0 and x1 at mid-height, each
+  // leaning by the rake. The frame is sheared and its contents sheared back, so
+  // the cut slants and the picture does not move, stretch or lean: children lay
+  // out in the parent's own coordinates. No layer, so a panel costs no render
+  // target. A slanted clip has no antialiasing; the seam band covers the edge.
+  component SeamClip: Item {
+    id: seamClip
+    property real x0: 0
+    property real x1: 0
+    readonly property real lean: root.rake * height / 2
+    default property alias contents: seamInner.data
+    x: x0
+    width: Math.max(0, x1 - x0)
+    height: parent ? parent.height : 0
+    clip: true
+    transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -root.rake, 0, seamClip.lean, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
+    Item {
+      id: seamInner
+      x: -seamClip.x0
+      width: seamClip.parent ? seamClip.parent.width : 0
+      height: seamClip.height
+      transform: Matrix4x4 { matrix: Qt.matrix4x4(1, root.rake, 0, -seamClip.lean, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
+    }
+  }
+
+  // A wallpaper at full-screen framing. The filmstrip thumb stands in, soft,
+  // until the stage copy exists or while `full` is off.
+  component Wallpaper: Item {
+    id: wallpaper
+    property string key: ""
+    property bool full: true
+    readonly property bool fullReady: stageImg.status === Image.Ready
+    readonly property bool ready: key !== "" && (fullReady || softImg.status === Image.Ready)
+    CacheImage {
+      id: softImg
+      anchors.fill: parent
+      path: Model.thumbPath(root.thumbsDir, wallpaper.key)
+      sourceSize: Qt.size(640, 360)
+      visible: !wallpaper.fullReady
+    }
+    CacheImage {
+      id: stageImg
+      anchors.fill: parent
+      path: wallpaper.full ? Model.stagePath(root.thumbsDir, wallpaper.key, root.stageW, root.stageH) : ""
+      sourceSize: Qt.size(root.stageW, root.stageH)
+      cache: false
+    }
   }
 
   // ---------------------------------------------------------------- window
@@ -1231,17 +1226,6 @@ Item {
       anchors.fill: parent
       clip: true
 
-      // Only live during the exit: a layer on a screen-size item costs a render
-      // target, and there is nothing to defocus while you are still choosing.
-      layer.enabled: root.applying
-      layer.effect: MultiEffect {
-        blurEnabled: true
-        blur: root.exitBlur
-        // Proportional, not constant: a blur radius is in pixels, so the same
-        // number is a far weaker effect on a large screen than on a small one.
-        blurMax: Math.min(64, Math.max(28, Math.round(stage.width * 0.035)))
-      }
-
       Rectangle { anchors.fill: parent; color: root.bg }
 
       // Screen geometry, which the stage now also has. PreserveAspectCrop fits
@@ -1256,15 +1240,11 @@ Item {
         width: panel.width
         height: panel.height
 
-        // The map. A linear ramp makes the threshold sweep read as a straight
-        // edge travelling across the screen; a radial one makes it an iris. It
-        // is never drawn — MultiEffect samples it as a texture.
-        //
         // The ramp has to be in ALPHA, not in grey: MultiEffect thresholds the
         // mask's alpha channel and ignores its colour. A black-to-white ramp is
         // opaque end to end, so the whole image flips the moment the threshold
         // crosses it — which looks like nothing happening. White throughout,
-        // transparent to opaque.
+        // transparent to opaque. It is never drawn, only sampled.
         Item {
           id: wipeMask
           anchors.fill: parent
@@ -1273,90 +1253,95 @@ Item {
 
           Rectangle {
             anchors.fill: parent
-            visible: root.wipeMap === "gradient"
-            // Turns with the axis you pressed: across for themes, down the
-            // screen for backgrounds. Position 0 is left, or top.
             gradient: Gradient {
-              orientation: root.wipingBg ? Gradient.Vertical : Gradient.Horizontal
               GradientStop { position: 0.0; color: root.scrubDir > 0 ? "#00ffffff" : "#ffffffff" }
               GradientStop { position: 1.0; color: root.scrubDir > 0 ? "#ffffffff" : "#00ffffff" }
-            }
-          }
-
-          Shape {
-            anchors.fill: parent
-            visible: root.wipeMap === "iris"
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-              strokeColor: "transparent"
-              fillGradient: RadialGradient {
-                centerX: wipeMask.width / 2; centerY: wipeMask.height * 0.82
-                centerRadius: Math.max(wipeMask.width, wipeMask.height) * 0.95
-                focalX: wipeMask.width / 2; focalY: wipeMask.height * 0.82
-                GradientStop { position: 0.0; color: "#ffffffff" }
-                GradientStop { position: 1.0; color: "#00ffffff" }
-              }
-              startX: 0; startY: 0
-              PathLine { x: wipeMask.width; y: 0 }
-              PathLine { x: wipeMask.width; y: wipeMask.height }
-              PathLine { x: 0; y: wipeMask.height }
-              PathLine { x: 0; y: 0 }
             }
           }
         }
 
         Repeater {
           id: wallpapers
-          model: root.slotCount
-          Item {
-            id: slotItem
+          model: root.panelCount
+          SeamClip {
+            id: slab
             required property int index
-            readonly property string key: root.slots[index]
-            readonly property bool fullReady: stageImg.status === Image.Ready
-            readonly property bool ready: stageImg.status === Image.Ready || softImg.status === Image.Ready
-            readonly property bool incoming: key && key === root.shownKey
-            readonly property bool outgoing: root.wiping && key && key === root.wipeFrom
-            anchors.fill: parent
-            // During a wipe both sides are opaque and the mask does the work;
-            // otherwise this is the plain crossfade it always was.
-            z: incoming ? 1 : 0
-            opacity: incoming || outgoing ? 1 : 0
-            // Not while landing. The first show of an open is arriving at the
-            // desktop you already have, not moving between two candidates, and
-            // the slot holding the theme you left on last time is still opaque.
-            // Animating that hand-off holds the old wallpaper at full strength
-            // for fadeDelayMs (170 ms on the theme axis) before it even starts
-            // to fade — which reads as the picker opening on the wrong theme
-            // and then correcting itself.
-            Behavior on opacity {
-              enabled: !root.wiping && !root.landing
-              SequentialAnimation {
-                PauseAnimation { duration: root.fadeDelayMs }
-                NumberAnimation { duration: root.fadeMs; easing.type: Easing.InOutQuad }
+            readonly property int seam: root.seamOf(index)
+            readonly property bool centre: seam === root.seamTarget
+            readonly property string key: root.panelKeys[index]
+            x0: root.seamX(seam - root.seamPos)
+            x1: root.seamX(seam + 1 - root.seamPos)
+            visible: x1 > x0
+            readonly property bool ready: front.ready
+            readonly property bool fullReady: front.key === key && front.fullReady
+
+            // Two pictures, so a key that changes in view — a background step, a
+            // filter — is loaded behind the one showing and brought in over it.
+            // The spare is empty at rest. Neighbours load at stage size and the
+            // pair beyond them stay on their thumbs: three screen-size images at
+            // rest, one or two more while something is changing.
+            property bool flipped: false
+            readonly property Wallpaper front: flipped ? second : first
+            readonly property Wallpaper back: flipped ? first : second
+            property bool bringing: false
+            property bool swept: false
+            property real mix: 0
+
+            onKeyChanged: {
+              if (bringing) settle()
+              if (front.key === key) { back.key = ""; return }
+              if (root.viewReady && !root.applying && visible && front.ready && key) {
+                back.key = key
+                if (back.ready) bring()
+              } else {
+                back.key = ""
+                front.key = key
               }
             }
-            layer.enabled: root.wiping && incoming
-            layer.effect: MultiEffect {
-              maskEnabled: true
-              maskSource: wipeMask
-              maskThresholdMin: root.wipeT
-              maskSpreadAtMin: root.wipeSpread
+            function bring() {
+              if (bringing || back.key !== key) return
+              swept = centre && root.scrubAxis === "bg" && !root.scrubQuick && !root.rebuilding
+              mix = 0
+              if (swept) { root.wipeT = 1 + root.wipeSpread; root.wiping = true }
+              bringing = true
+              mixRun.duration = swept ? root.wipeMs : 130
+              mixRun.restart()
             }
-            onReadyChanged: if (ready) root.slotReady(key)
-            // The filmstrip thumb stands in, soft, until the stage copy exists.
-            CacheImage {
-              id: softImg
-              anchors.fill: parent
-              path: Model.thumbPath(root.thumbsDir, slotItem.key)
-              sourceSize: Qt.size(640, 360)
-              visible: stageImg.status !== Image.Ready
+            function settle() {
+              mixRun.stop()
+              if (swept) root.wiping = false
+              bringing = false
+              swept = false
+              flipped = !flipped
+              back.key = ""
             }
-            CacheImage {
-              id: stageImg
+            // The threshold runs from above the ramp's range to below it, so
+            // the reveal starts with nothing and finishes with everything.
+            // Constant velocity: an eased wipe reads as a fade.
+            onMixChanged: if (swept) root.wipeT = 1 + root.wipeSpread - mix * (1 + 2 * root.wipeSpread)
+            NumberAnimation { id: mixRun; target: slab; property: "mix"; from: 0; to: 1; onFinished: slab.settle() }
+
+            Wallpaper {
+              id: first
               anchors.fill: parent
-              path: Model.stagePath(root.thumbsDir, slotItem.key, root.stageW, root.stageH)
-              sourceSize: Qt.size(root.stageW, root.stageH)
-              cache: false
+              full: Math.abs(slab.seam - root.seamTarget) <= 1
+              readonly property bool rising: slab.bringing && slab.back === first
+              z: rising ? 1 : 0
+              opacity: slab.front === first ? 1 : rising ? (slab.swept ? 1 : slab.mix) : 0
+              onReadyChanged: if (ready && slab.back === first) slab.bring()
+              layer.enabled: rising && slab.swept
+              layer.effect: MultiEffect { maskEnabled: true; maskSource: wipeMask; maskThresholdMin: root.wipeT; maskSpreadAtMin: root.wipeSpread }
+            }
+            Wallpaper {
+              id: second
+              anchors.fill: parent
+              full: first.full
+              readonly property bool rising: slab.bringing && slab.back === second
+              z: rising ? 1 : 0
+              opacity: slab.front === second ? 1 : rising ? (slab.swept ? 1 : slab.mix) : 0
+              onReadyChanged: if (ready && slab.back === second) slab.bring()
+              layer.enabled: rising && slab.swept
+              layer.effect: MultiEffect { maskEnabled: true; maskSource: wipeMask; maskThresholdMin: root.wipeT; maskSpreadAtMin: root.wipeSpread }
             }
           }
         }
@@ -1379,76 +1364,121 @@ Item {
         Repeater {
           id: videoStages
           model: root.videoSlotCount
-          Loader {
-            id: videoSlot
+          SeamClip {
+            id: videoClip
             required property int index
-            readonly property string key: root.videoSlots[index]
-            readonly property bool live: key !== "" && key === root.selectedVideoKey
-            readonly property bool motion: status === Loader.Ready && item
-              && item.motionPlaying && live
-            // The clip handing off. It has to keep the screen, opaque, until the
-            // incoming one has it: two clips fading past each other at 0.5 leave
-            // (1-0.5)*(1-0.5) = 25% of the still showing through at the midpoint,
-            // which was the flash this whole change set out to remove and which a
-            // dual fade cannot avoid — alpha never sums back to opaque. The still
-            // slots have always known this: during a wipe both sides are opaque
-            // and the mask does the work.
-            readonly property bool outgoing: key !== "" && !live
-              && key === root.videoPrevKey && root.videoHandoff
-            anchors.fill: parent
+            readonly property alias loader: videoSlot
+            readonly property int seam: videoSlot.live ? root.seamTarget : root.videoPrevSeam
+            x0: root.seamX(seam - root.seamPos)
+            x1: root.seamX(seam + 1 - root.seamPos)
             // The live clip paints over the one handing off to it, whichever
             // slot indices the two happen to occupy.
-            z: live ? 3 : 2
-            active: root.opened && key !== ""
-            asynchronous: true
-            source: "VideoStage.qml"
-            opacity: status !== Loader.Ready || !item ? 0
-              : live ? (item.showing ? 1 : 0)
-                     : (outgoing && item.framed ? 1 : 0)
-            visible: opacity > 0
-            // Revealed by the same sweep as the still it belongs to, rather than
-            // dissolved in after it. This is what the design note always claimed
-            // happened — "the wipe masks a clip's start exactly as it masks a
-            // still's" — and did not, because this layer was a sibling of the
-            // slots with its own fade instead of a participant in theirs.
-            layer.enabled: root.wiping && live
-            layer.effect: MultiEffect {
-              maskEnabled: true
-              maskSource: wipeMask
-              maskThresholdMin: root.wipeT
-              maskSpreadAtMin: root.wipeSpread
+            z: videoSlot.live ? 3 : 2
+            Loader {
+              id: videoSlot
+              readonly property int index: videoClip.index
+              readonly property string key: root.videoSlots[index]
+              readonly property bool live: key !== "" && key === root.selectedVideoKey
+              readonly property bool motion: status === Loader.Ready && item
+                && item.motionPlaying && live
+              // The clip handing off. It has to keep the screen, opaque, until the
+              // incoming one has it: two clips fading past each other at 0.5 leave
+              // (1-0.5)*(1-0.5) = 25% of the still showing through at the midpoint,
+              // which was the flash this whole change set out to remove and which a
+              // dual fade cannot avoid — alpha never sums back to opaque. The still
+              // slots have always known this: during a wipe both sides are opaque
+              // and the mask does the work.
+              readonly property bool outgoing: key !== "" && !live
+                && key === root.videoPrevKey && root.videoHandoff
+              anchors.fill: parent
+              active: root.opened && key !== ""
+              asynchronous: true
+              source: "VideoStage.qml"
+              opacity: status !== Loader.Ready || !item ? 0
+                : live ? (item.showing ? 1 : 0)
+                       : (outgoing && item.framed ? 1 : 0)
+              visible: opacity > 0
+              // Revealed by the same sweep as the still it belongs to, rather than
+              // dissolved in after it. This is what the design note always claimed
+              // happened — "the wipe masks a clip's start exactly as it masks a
+              // still's" — and did not, because this layer was a sibling of the
+              // slots with its own fade instead of a participant in theirs.
+              layer.enabled: root.wiping && live
+              layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: wipeMask
+                maskThresholdMin: root.wipeT
+                maskSpreadAtMin: root.wipeSpread
+              }
+              // Short on purpose. This has to land inside the wipe that revealed
+              // the background, not resolve lazily after it — otherwise the clip
+              // arrives as its own separate event. It is also the seam the design
+              // note warns about: on a DEPART clip it is a no-op between identical
+              // frames, but on an ARRIVE clip it dissolves two different views of
+              // one scene, and a long dissolve there ghosts anything moving.
+              //
+              // Only off the wipe's path: during a wipe the mask is the transition
+              // and both sides are held opaque, so fading here would reintroduce
+              // the bleed the mask exists to avoid. The outgoing slot never fades
+              // either — it cuts once videoHandoff lapses, by which time the
+              // incoming clip is opaque on top of it and the cut cannot be seen.
+              Behavior on opacity {
+                enabled: !root.wiping && videoSlot.live
+                NumberAnimation { duration: 140; easing.type: Easing.InOutQuad }
+              }
+              onMotionChanged: root.syncVideoMoving()
+              onLoaded: {
+                item.source = Qt.binding(function() {
+                  return Util.fileUrl(Model.videoPath(root.thumbsDir, videoSlot.key))
+                })
+                item.active = Qt.binding(function() {
+                  return root.videoSlotsLoadable && videoSlot.key !== ""
+                })
+                item.playing = Qt.binding(function() {
+                  return videoSlot.live && root.videoArmed && root.videoAvailable
+                })
+                // Only the live clip's failure should disarm: a neighbour that
+                // cannot open is a preload we simply do not get.
+                item.failed.connect(function() { if (videoSlot.live) root.videoArmed = false })
+              }
             }
-            // Short on purpose. This has to land inside the wipe that revealed
-            // the background, not resolve lazily after it — otherwise the clip
-            // arrives as its own separate event. It is also the seam the design
-            // note warns about: on a DEPART clip it is a no-op between identical
-            // frames, but on an ARRIVE clip it dissolves two different views of
-            // one scene, and a long dissolve there ghosts anything moving.
-            //
-            // Only off the wipe's path: during a wipe the mask is the transition
-            // and both sides are held opaque, so fading here would reintroduce
-            // the bleed the mask exists to avoid. The outgoing slot never fades
-            // either — it cuts once videoHandoff lapses, by which time the
-            // incoming clip is opaque on top of it and the cut cannot be seen.
-            Behavior on opacity {
-              enabled: !root.wiping && videoSlot.live
-              NumberAnimation { duration: 140; easing.type: Easing.InOutQuad }
-            }
-            onMotionChanged: root.syncVideoMoving()
-            onLoaded: {
-              item.source = Qt.binding(function() {
-                return Util.fileUrl(Model.videoPath(root.thumbsDir, videoSlot.key))
-              })
-              item.active = Qt.binding(function() {
-                return root.videoSlotsLoadable && videoSlot.key !== ""
-              })
-              item.playing = Qt.binding(function() {
-                return videoSlot.live && root.videoArmed && root.videoAvailable
-              })
-              // Only the live clip's failure should disarm: a neighbour that
-              // cannot open is a preload we simply do not get.
-              item.failed.connect(function() { if (videoSlot.live) root.videoArmed = false })
-            }
+          }
+        }
+      }
+
+      // Neighbours sit back under the candidate's own ground, clearing as the
+      // seams open on them, and over their clips as well as their stills.
+      Repeater {
+        model: root.panelCount
+        SeamClip {
+          id: shade
+          required property int index
+          readonly property real off: root.seamOf(index) - root.seamPos
+          x0: root.seamX(off)
+          x1: root.seamX(off + 1)
+          visible: x1 > x0
+          Rectangle { anchors.fill: parent; color: root.seamGround; opacity: 0.55 * Math.min(1, Math.abs(shade.off)) }
+        }
+      }
+      // The seams: a band of the ground with a line of the accent in it. The
+      // band is also what hides the unantialiased edge of the clips.
+      Repeater {
+        model: 4
+        Rectangle {
+          id: seamLine
+          required property int index
+          x: root.seamX(root.seamTarget - 1 + index - root.seamPos) - width / 2
+          width: root.seamBand
+          height: stage.height
+          color: root.seamGround
+          antialiasing: true
+          transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -root.rake, 0, root.seamLean, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
+          Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: root.sp(2)
+            height: parent.height
+            color: root.seamAccent
+            antialiasing: true
           }
         }
       }
@@ -1529,7 +1559,7 @@ Item {
       Column {
         id: titleBlock
         opacity: root.chromeOpacity
-        anchors { left: parent.left; top: parent.top; leftMargin: root.sp(56); topMargin: root.sp(52) }
+        anchors { left: parent.left; top: parent.top; leftMargin: Math.round(root.sliver + root.seamLean - root.sp(52) * root.rake) + root.sp(24); topMargin: root.sp(52) }
         spacing: root.sp(12)
         visible: !!root.selected
 
@@ -1798,11 +1828,14 @@ Item {
         property int direction: 1
         property int durationMs: 240
         property real travel: 0
-        readonly property real seam: direction > 0 ? width * (1 - progress) : width * progress
+        // Cut on the same slant as the stage, so it has to start and end past
+        // the lean at either side.
+        readonly property real lean: height * root.rake / 2
+        readonly property real seam: -lean + (width + 2 * lean) * (direction > 0 ? 1 - progress : progress)
         readonly property real drift: direction * travel * Math.pow(1 - progress, 3)
         width: incomingSamples.width + root.sp(32)
         height: incomingSamples.implicitHeight + root.sp(4)
-        anchors { right: parent.right; top: parent.top; rightMargin: root.sp(40); topMargin: root.sp(52) }
+        anchors { right: parent.right; top: parent.top; rightMargin: Math.round(root.sliver - root.seamLean + root.sp(52) * root.rake) + root.sp(12); topMargin: root.sp(52) }
         property real readingOpacity: root.previewsQuiet && !previewHover.hovered ? 0.32 : 1
         Behavior on readingOpacity {
           NumberAnimation { duration: root.previewsQuiet && !previewHover.hovered ? 500 : 120; easing.type: Easing.OutQuad }
@@ -1852,27 +1885,23 @@ Item {
           onFinished: previews.previousTheme = null
         }
 
-        Item {
-          x: previews.direction > 0 ? previews.seam : 0
-          width: previews.direction > 0 ? previews.width - previews.seam : previews.seam
-          height: parent.height
-          clip: true
+        SeamClip {
+          x0: previews.direction > 0 ? previews.seam : -previews.lean
+          x1: previews.direction > 0 ? previews.width + previews.lean : previews.seam
           SamplePanels {
             id: incomingSamples
-            x: root.sp(16) - parent.x
+            x: root.sp(16)
             y: 1
             theme: previews.currentTheme
             drift: previews.drift
           }
         }
-        Item {
-          x: previews.direction > 0 ? 0 : previews.seam
-          width: previews.direction > 0 ? previews.seam : previews.width - previews.seam
-          height: parent.height
-          clip: true
+        SeamClip {
+          x0: previews.direction > 0 ? -previews.lean : previews.seam
+          x1: previews.direction > 0 ? previews.seam : previews.width + previews.lean
           visible: previews.progress < 1
           SamplePanels {
-            x: root.sp(16) - parent.x
+            x: root.sp(16)
             y: 1
             theme: previews.previousTheme
             drift: previews.drift
@@ -2394,12 +2423,6 @@ Item {
           }
         }
 
-        // Edge fades.
-        Rectangle { anchors { left: parent.left; top: parent.top; bottom: parent.bottom } width: root.sp(140)
-          gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Util.alpha(root.bg, 0.9) } GradientStop { position: 1; color: Util.alpha(root.bg, 0) } } }
-        Rectangle { anchors { right: parent.right; top: parent.top; bottom: parent.bottom } width: root.sp(140)
-          gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Util.alpha(root.bg, 0) } GradientStop { position: 1; color: Util.alpha(root.bg, 0.9) } } }
-
         // The gate. The marker is fixed hardware and the film runs through it,
         // which is the one arrangement that can't be misread as a divider
         // between two cards. Corner brackets only, so nothing boxes in the
@@ -2527,9 +2550,7 @@ Item {
       }
     }
 
-    // Outside the stage so it is unaffected by the stage's blur layer: the
-    // black is the cut itself, not something being defocused along with the
-    // picture underneath it.
+    // Outside the stage, which is dropped behind it when an intro is playing.
     Rectangle {
       anchors.fill: parent
       color: "black"
