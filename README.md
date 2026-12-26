@@ -8,12 +8,12 @@ Built to stay instant at any collection size: an incremental index of every `col
 
 Plugin id `jmckible.swatch`. MIT. Not affiliated with Omarchy or 37signals.
 
-<p align="center"><img src="docs/screenshots/demo.gif" alt="Scrubbing through themes full-screen, then an animated background settling into its still" width="900"></p>
-<p align="center"><sub>The clip at the end is an animated background — a wallpaper with a moving version of itself (<a href="https://x.com/yamzeight/status/2089340897326469186">teaser footage by @yamzeight</a>, not included in this repo). How it works, and why it is a property of the background rather than of the theme: <a href="docs/animated-backgrounds.md">docs/animated-backgrounds.md</a>.</sub></p>
+<p align="center"><img src="docs/screenshots/demo.gif" alt="Themes sliding past between slanted seams, a search, two backgrounds, then Enter opening the seams onto the desktop" width="900"></p>
+<p align="center"><sub>The moving wallpapers are animated backgrounds: a still with a moving version of itself. These are Omarchy's stock intros, by <a href="https://x.com/yamzeight">@yamzeight</a>, and are not included in this repo. How it works, and why it is a property of the background rather than of the theme: <a href="docs/animated-backgrounds.md">docs/animated-backgrounds.md</a>.</sub></p>
 
-| Preview | Backgrounds | Filter |
+| Preview | Backgrounds | Search |
 |---|---|---|
-| [![Swatch previewing Tokyo Night full-screen](docs/screenshots/hero.webp)](docs/screenshots/hero.webp) | [![A theme's backgrounds as a vertical filmstrip](docs/screenshots/backgrounds.webp)](docs/screenshots/backgrounds.webp) | [![Dark filter chip active with the strip narrowed](docs/screenshots/filter.webp)](docs/screenshots/filter.webp) |
+| [![Swatch previewing Ethereal, with the neighbouring themes showing past the seams](docs/screenshots/hero.webp)](docs/screenshots/hero.webp) | [![Tokyo Night's backgrounds as a vertical filmstrip](docs/screenshots/backgrounds.webp)](docs/screenshots/backgrounds.webp) | [![A search narrowing the strip to two themes](docs/screenshots/filter.webp)](docs/screenshots/filter.webp) |
 
 ## Install
 

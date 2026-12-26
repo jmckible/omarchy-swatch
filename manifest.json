@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "id": "jmckible.swatch",
   "name": "Swatch",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "Jordan McKible",
   "license": "MIT",
   "homepage": "https://github.com/jmckible/omarchy-swatch",
-  "description": "Theme picker that tries the theme on: full-screen wallpaper and live shell retint as you scrub, instant open at any collection size",
+  "description": "Theme picker that tries the theme on: wallpapers slide past at their real desktop position, the shell retints live, and Enter opens the seams onto the result",
   "kinds": [
     "overlay"
   ],
