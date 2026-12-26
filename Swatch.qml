@@ -77,6 +77,26 @@ Item {
   property bool liftPending: false
   readonly property int holdFloorMs: 180
 
+  // The desktop can be black for a while after its background is swapped: an
+  // instant change empties the shell's layer at once and fills it when the new
+  // image is ready, which took anywhere from 0.13 to 3.2 s and is reported
+  // nowhere. So the exit leaves an understudy: the same wallpaper on a layer of
+  // its own, over the desktop's and under the bar and the windows. The stage
+  // lifts onto that as soon as it is up, and it bows out once the real one has
+  // had time to arrive behind it.
+  property string underKey: ""
+  property bool underReady: false
+  property real underOpacity: 1
+  function dropUnderstudy() {
+    underHold.stop(); underOut.stop(); underDeadline.stop()
+    underKey = ""
+    underReady = false
+    underOpacity = 1
+  }
+  Timer { id: underDeadline; interval: 2000; onTriggered: { root.underReady = true; root.liftIfPending() } }
+  Timer { id: underHold; interval: 5000; onTriggered: underOut.restart() }
+  NumberAnimation { id: underOut; target: root; property: "underOpacity"; to: 0; duration: 250; onFinished: root.dropUnderstudy() }
+
   // When the chosen background has an intro, stock plays it (omarchy-theme-set
   // for a new theme, omarchy-theme-bg-set for the current one; see apply.sh)
   // and the desktop under the black is not our still: the shell holds a cover
@@ -1037,6 +1057,8 @@ Item {
     var unchanged = bg && t.name === currentTheme
       && Model.backgroundIndexOf(t, bg) === Model.backgroundIndexOf(t, currentBackground)
 
+    dropUnderstudy()
+    if (bg && !unchanged) { underKey = selectedKey; underDeadline.restart() }
     seamsIn.stop()
     seamsOut.restart()
     clipOut.restart()
@@ -1070,7 +1092,7 @@ Item {
     if (lines.length < 3) return
     var pending = lines[2] === "pending"
     if (pending) {
-      if (!introSeen) { introSeen = true; toBlack.restart() }
+      if (!introSeen) { introSeen = true; dropUnderstudy(); toBlack.restart() }
       if (!introWaiting) { introWaiting = true; landDeadline.stop(); introDeadline.restart() }
       return
     }
@@ -1092,11 +1114,12 @@ Item {
   // already current answers at once — so it queues behind them.
   function requestLift() {
     if (!applying || liftUp.running) return
-    if (seamsOut.running || toBlack.running) { liftPending = true; return }
+    if (exitBusy()) { liftPending = true; return }
     liftUp.restart()
   }
+  function exitBusy() { return seamsOut.running || toBlack.running || (underKey !== "" && !underReady) }
   function liftIfPending() {
-    if (!liftPending || seamsOut.running || toBlack.running) return
+    if (!liftPending || exitBusy()) return
     liftPending = false
     liftUp.restart()
   }
@@ -1118,10 +1141,10 @@ Item {
     // not what is on screen, and only the black may clear over a moving clip.
     ScriptAction { script: if (root.introSeen) stage.opacity = 0 }
     NumberAnimation { target: root; property: "blackout"; to: 0; duration: root.introSeen ? 300 : 0; easing.type: Easing.OutQuad }
-    // The wallpaper is identical to the desktop under it, so all this fades in
-    // is the bar and the windows.
+    // The understudy below is the same picture, so all this fades in is the bar
+    // and the windows.
     NumberAnimation { target: stage; property: "opacity"; to: 0; duration: 220 }
-    onFinished: root.dismiss()
+    onFinished: { if (root.underKey) underHold.restart(); root.dismiss() }
   }
 
   // Answer pick.sh: the selection (empty on cancel) and the done marker.
@@ -1201,6 +1224,28 @@ Item {
     }
   }
 
+  // The understudy. Bottom is above the desktop's Background layer and below
+  // windows and the bar, and an empty mask lets every click through.
+  LazyLoader {
+    active: root.underKey !== ""
+    PanelWindow {
+      screen: panel.screen
+      anchors { top: true; bottom: true; left: true; right: true }
+      color: "transparent"
+      WlrLayershell.namespace: "swatch-understudy"
+      WlrLayershell.layer: WlrLayer.Bottom
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+      exclusionMode: ExclusionMode.Ignore
+      mask: Region {}
+      Wallpaper {
+        anchors.fill: parent
+        key: root.underKey
+        opacity: root.underOpacity
+        onFullReadyChanged: if (fullReady) { underDeadline.stop(); root.underReady = true; root.liftIfPending() }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- window
 
   PanelWindow {
@@ -1232,6 +1277,11 @@ Item {
       id: stage
       anchors.fill: parent
       clip: true
+
+      // Fade as one picture. Without a layer the ground and the wallpaper over
+      // it blend separately, and the ground washes through halfway. Only for
+      // the lift: a layer this size costs a render target.
+      layer.enabled: liftUp.running
 
       Rectangle { anchors.fill: parent; color: root.bg }
 
