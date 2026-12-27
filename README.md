@@ -46,7 +46,7 @@ Requires `jq`, `vips` and `python3` (all ship with Omarchy). Wallpaper previews 
 
 Swatch opens in navigation mode. In search mode, letters (including `hjkl`) and spaces enter text; arrow keys still navigate results. In navigation mode, `f` stars a theme and `Ctrl+F` toggles Favorites. During search, `f` types normally and `Ctrl+F` is inactive.
 
-Scroll the filmstrip with the wheel; click a card to select it.
+Scroll the filmstrip with the wheel; click a card to select it, or a sliver at either edge of the stage to go to that theme. With Hyprland's animations turned off, Swatch cuts instead of sliding and leaves clips on their stills.
 
 ## Personal collection (proof of concept)
 

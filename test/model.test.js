@@ -147,6 +147,17 @@ assert.equal(run(60, 1), 1)
   }
 }
 
+// A notch is one step however finely it arrives, and turning back starts afresh.
+{
+  const turn = deltas => deltas.reduce((a, d) => { const t = Model.wheel(a.rest, d); return { rest: t.rest, steps: a.steps + t.steps } }, { rest: 0, steps: 0 }).steps
+  assert.equal(turn([-120]), 1)
+  assert.equal(turn([120]), -1)
+  assert.equal(turn([-360]), 3)
+  assert.equal(turn(Array(24).fill(-15)), 3)
+  assert.equal(turn(Array(7).fill(-15)), 0)
+  assert.equal(turn([-105, 15, -105]), 0)
+}
+
 // Parallax: nothing in the centre, the same on both sides, and never past what
 // the panel shows, wherever the seams are.
 {

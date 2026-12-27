@@ -115,6 +115,14 @@ function chase(pos, target, dt) {
   return pos + gap * (1 - Math.exp(-Math.min(dt, 0.05) / CHASE_SECONDS))
 }
 
+// Steps in a wheel turn, given what earlier turns left over. A notch is 120, and
+// turning down or right goes forward. Turning back starts afresh.
+function wheel(rest, delta) {
+  var sum = (rest * -delta < 0 ? 0 : rest) - delta
+  var steps = sum < 0 ? Math.ceil(sum / 120) : Math.floor(sum / 120)
+  return { steps: steps, rest: sum - steps * 120 }
+}
+
 // How far to move the picture of a panel `off` places from the view, so that it
 // travels slower than its seams and reads as lying behind them. It leans the way
 // its panel sits, which never uncovers the picture's edge while the seams are in
@@ -222,5 +230,5 @@ function ansi(theme) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, parallax: parallax, poolSeam: poolSeam, stagePlaces: stagePlaces, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
+  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, wheel: wheel, parallax: parallax, poolSeam: poolSeam, stagePlaces: stagePlaces, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
 }

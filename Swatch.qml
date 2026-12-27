@@ -95,7 +95,7 @@ Item {
   }
   Timer { id: underDeadline; interval: 2000; onTriggered: { root.underReady = true; root.liftIfPending() } }
   Timer { id: underHold; interval: 5000; onTriggered: underOut.restart() }
-  NumberAnimation { id: underOut; target: root; property: "underOpacity"; to: 0; duration: 250; onFinished: root.dropUnderstudy() }
+  NumberAnimation { id: underOut; target: root; property: "underOpacity"; to: 0; duration: root.motion(250); onFinished: root.dropUnderstudy() }
 
   // When the chosen background has an intro, stock plays it (omarchy-theme-set
   // for a new theme, omarchy-theme-bg-set for the current one; see apply.sh)
@@ -120,6 +120,12 @@ Item {
   // that one hand-off is a cut rather than a transition. See the slot Behavior.
   property bool landing: false
   property bool scrubQuick: false   // a jump or a burst, not a deliberate step
+
+  // Hyprland's animations being off is how someone asks for a still desktop, so
+  // here too: every move is a cut, and clips stay on their stills, as the
+  // desktop's do. Undefined on a shell too old to know, which means motion.
+  readonly property bool reduceMotion: Style.reduceMotion === true
+  function motion(ms) { return reduceMotion ? 0 : ms }
 
   // The stage is a carousel cut by slanted seams: the selected theme between
   // two of them, a dimmed sliver of each neighbour outside. Panels sit at
@@ -167,14 +173,25 @@ Item {
   }
   // Longer than the gap between auto-repeats, shorter than a deliberate step.
   Timer { id: seamSettle; interval: 90; onTriggered: root.seamRest = root.seamTarget }
-  NumberAnimation { id: seamsIn; target: root; property: "seamOpen"; to: 0; duration: 320; easing.type: Easing.OutCubic }
+  NumberAnimation { id: seamsIn; target: root; property: "seamOpen"; to: 0; duration: root.motion(320); easing.type: Easing.OutCubic }
 
   // One step in `dir`, however far the selection jumped. The view may trail by
   // several panels under a held arrow, and passes through every one of them.
   function slideSeams(dir) {
     seamTarget += dir
-    if (viewReady) seamSettle.restart()
-    else restSeams()
+    if (!viewReady) { restSeams(); return }
+    if (reduceMotion) seamPos = seamTarget
+    seamSettle.restart()
+  }
+  // Which side of the centre panel a point on the stage is: -1, 0 or 1.
+  function sideAt(x, y) {
+    var edge = seamLean - rake * y
+    return x < seamX(0) + edge ? -1 : x > seamX(1) + edge ? 1 : 0
+  }
+  function stageClicked(x, y) {
+    var side = rows.length > 1 ? sideAt(x, y) : 0
+    if (side) move(side, true)
+    else dismiss()
   }
   function restSeams() {
     seamSettle.stop()
@@ -202,7 +219,7 @@ Item {
   // the desktop that is a moment away. Instant on open (the Behavior is armed
   // only while applying) so the picker doesn't fade in over itself.
   property real chromeOpacity: 1
-  Behavior on chromeOpacity { enabled: root.applying; NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+  Behavior on chromeOpacity { enabled: root.applying; NumberAnimation { duration: root.motion(180); easing.type: Easing.OutQuad } }
   // Written by syncVideoMoving, which the slots call when their own motion
   // changes — a root binding cannot reach into a Repeater delegate.
   property bool videoMoving: false
@@ -235,7 +252,7 @@ Item {
   // held arrow opens nothing and a deliberate landing on a cold clip still has
   // it moving by the time the wipe finishes.
   readonly property string selectedVideoKey: Model.videoKeyAt(selected, bgIndex)
-  readonly property bool videoAvailable: selectedVideoKey !== "" && !applying && opened && viewReady
+  readonly property bool videoAvailable: selectedVideoKey !== "" && !applying && opened && viewReady && !reduceMotion
   property bool videoArmed: false
   readonly property int videoArmDelayMs: 120
 
@@ -283,7 +300,7 @@ Item {
   // open even on a background that had been warm seconds earlier. Which clips
   // are slotted is what bounds this, not when they may open; scrubRapid is
   // handled in stageVideo, which simply declines to restage mid-burst.
-  readonly property bool videoSlotsLoadable: opened && (!applying || exitClip > 0)
+  readonly property bool videoSlotsLoadable: opened && !reduceMotion && (!applying || exitClip > 0)
   // On Enter the clip stops where it is and dissolves into its still while the
   // seams open. Its player has to outlive that: closing it blanks the frame,
   // and the picture would jump to the still in full view.
@@ -316,8 +333,8 @@ Item {
   // screen across that, so theirs blend over time instead of snapping.
   property color seamGround: bg
   property color seamAccent: accent
-  Behavior on seamGround { enabled: root.viewReady && root.seamPos === root.seamTarget; ColorAnimation { duration: 200 } }
-  Behavior on seamAccent { enabled: root.viewReady && root.seamPos === root.seamTarget; ColorAnimation { duration: 200 } }
+  Behavior on seamGround { enabled: root.viewReady && root.seamPos === root.seamTarget; ColorAnimation { duration: root.motion(200) } }
+  Behavior on seamAccent { enabled: root.viewReady && root.seamPos === root.seamTarget; ColorAnimation { duration: root.motion(200) } }
 
   // The wallpaper at each position, by cache key. Seven fixed items take turns
   // around the view, not the selection, which can be panels ahead: the one at
@@ -653,7 +670,7 @@ Item {
   // stationary and let the existing wallpaper transition handle a new theme.
   SequentialAnimation {
     id: collectionOut
-    NumberAnimation { target: root; property: "collectionOpacity"; to: 0; duration: 90; easing.type: Easing.InQuad }
+    NumberAnimation { target: root; property: "collectionOpacity"; to: 0; duration: root.motion(90); easing.type: Easing.InQuad }
     ScriptAction {
       script: {
         root.rebuild(false, true)
@@ -668,8 +685,8 @@ Item {
   }
   ParallelAnimation {
     id: collectionIn
-    NumberAnimation { target: root; property: "collectionOpacity"; to: 1; duration: 190; easing.type: Easing.OutCubic }
-    NumberAnimation { target: root; property: "collectionOffset"; to: 0; duration: 190; easing.type: Easing.OutCubic }
+    NumberAnimation { target: root; property: "collectionOpacity"; to: 1; duration: root.motion(190); easing.type: Easing.OutCubic }
+    NumberAnimation { target: root; property: "collectionOffset"; to: 0; duration: root.motion(190); easing.type: Easing.OutCubic }
   }
 
   function settleOpeningFavorites() {
@@ -921,6 +938,20 @@ Item {
     bgIndex = (bgIndex + delta + t.backgrounds.length) % t.backgrounds.length
   }
 
+  // A touchpad or a fine wheel reports a notch in many small turns.
+  property int wheelRest: 0
+  function wheeled(event, themes) {
+    event.accepted = true
+    if (applying || !viewReady) return
+    var d = event.angleDelta
+    var turn = Model.wheel(wheelRest, themes && Math.abs(d.x) > Math.abs(d.y) ? d.x : d.y)
+    wheelRest = turn.rest
+    for (var i = 0; i < Math.abs(turn.steps); i++) {
+      if (themes) move(turn.steps < 0 ? -1 : 1, true)
+      else moveBackground(turn.steps < 0 ? -1 : 1)
+    }
+  }
+
   onSelectedIndexChanged: {
     if (!opened) return
     previewDebounce.restart()
@@ -1170,9 +1201,9 @@ Item {
     liftPending = false
   }
 
-  NumberAnimation { id: seamsOut; target: root; property: "seamOpen"; to: 1; duration: 420; easing.type: Easing.InOutCubic; onFinished: root.liftIfPending() }
-  NumberAnimation { id: clipOut; target: root; property: "exitClip"; to: 0; duration: 360; easing.type: Easing.InOutQuad }
-  NumberAnimation { id: toBlack; target: root; property: "blackout"; to: 1; duration: 260; easing.type: Easing.InQuad; onFinished: root.liftIfPending() }
+  NumberAnimation { id: seamsOut; target: root; property: "seamOpen"; to: 1; duration: root.motion(420); easing.type: Easing.InOutCubic; onFinished: root.liftIfPending() }
+  NumberAnimation { id: clipOut; target: root; property: "exitClip"; to: 0; duration: root.motion(360); easing.type: Easing.InOutQuad }
+  NumberAnimation { id: toBlack; target: root; property: "blackout"; to: 1; duration: root.motion(260); easing.type: Easing.InQuad; onFinished: root.liftIfPending() }
 
   SequentialAnimation {
     id: liftUp
@@ -1180,10 +1211,10 @@ Item {
     // After an intro the stage goes first: its still is the clip's last frame,
     // not what is on screen, and only the black may clear over a moving clip.
     ScriptAction { script: if (root.introSeen) stage.opacity = 0 }
-    NumberAnimation { target: root; property: "blackout"; to: 0; duration: root.introSeen ? 300 : 0; easing.type: Easing.OutQuad }
+    NumberAnimation { target: root; property: "blackout"; to: 0; duration: root.motion(root.introSeen ? 300 : 0); easing.type: Easing.OutQuad }
     // The understudy below is the same picture, so all this fades in is the bar
     // and the windows.
-    NumberAnimation { target: stage; property: "opacity"; to: 0; duration: 220 }
+    NumberAnimation { target: stage; property: "opacity"; to: 0; duration: root.motion(220) }
     onFinished: { if (root.underKey) underHold.restart(); root.dismiss() }
   }
 
@@ -1403,7 +1434,7 @@ Item {
               mix = 0
               if (swept) { root.wipeT = 1 + root.wipeSpread; root.wiping = true }
               bringing = true
-              mixRun.duration = swept ? root.wipeMs : 130
+              mixRun.duration = root.motion(swept ? root.wipeMs : 130)
               mixRun.restart()
             }
             function settle() {
@@ -1524,7 +1555,7 @@ Item {
               // incoming clip is opaque on top of it and the cut cannot be seen.
               Behavior on opacity {
                 enabled: !root.wiping && !root.applying && videoSlot.live
-                NumberAnimation { duration: 140; easing.type: Easing.InOutQuad }
+                NumberAnimation { duration: root.motion(140); easing.type: Easing.InOutQuad }
               }
               onMotionChanged: root.syncVideoMoving()
               onLoaded: {
@@ -1591,7 +1622,7 @@ Item {
         color: root.bg
         opacity: root.rows.length === 0 && root.themes.length > 0 ? 0.72 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+        Behavior on opacity { NumberAnimation { duration: root.motion(200); easing.type: Easing.OutQuad } }
       }
 
       // Scrims: a light lid at the top for the title, a heavier one at the
@@ -1615,7 +1646,7 @@ Item {
         }
       }
 
-      MouseArea { anchors.fill: parent; enabled: !root.applying; onClicked: root.dismiss() }
+      MouseArea { anchors.fill: parent; enabled: !root.applying; onClicked: function(m) { root.stageClicked(m.x, m.y) } }
 
       FocusScope {
         id: keys
@@ -1709,15 +1740,15 @@ Item {
                 font.pixelSize: root.sp(28)
                 opacity: root.selectedFavorite ? 1 : 0
                 scale: opacity > 0 ? 1 : 0.65
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                Behavior on scale { enabled: root.viewReady && !root.rebuilding; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: root.motion(150) } }
+                Behavior on scale { enabled: root.viewReady && !root.rebuilding; NumberAnimation { duration: root.motion(200); easing.type: Easing.OutCubic } }
               }
             }
             ParallelAnimation {
               id: titleStarBurst
-              NumberAnimation { target: titleStarPop; property: "scale"; from: 0.45; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 3 }
-              NumberAnimation { target: titleStarRing; property: "spread"; from: 0.6; to: 2.1; duration: 520; easing.type: Easing.OutCubic }
-              NumberAnimation { target: titleStarRing; property: "opacity"; from: 0.9; to: 0; duration: 520; easing.type: Easing.OutQuad }
+              NumberAnimation { target: titleStarPop; property: "scale"; from: 0.45; to: 1; duration: root.motion(420); easing.type: Easing.OutBack; easing.overshoot: 3 }
+              NumberAnimation { target: titleStarRing; property: "spread"; from: 0.6; to: 2.1; duration: root.motion(520); easing.type: Easing.OutCubic }
+              NumberAnimation { target: titleStarRing; property: "opacity"; from: 0.9; to: 0; duration: root.motion(520); easing.type: Easing.OutQuad }
             }
             Connections {
               target: root
@@ -1789,7 +1820,7 @@ Item {
             highlightRangeMode: ListView.StrictlyEnforceRange
             preferredHighlightBegin: 0
             preferredHighlightEnd: root.bgThumbH
-            highlightMoveDuration: root.viewReady && !root.rebuilding ? 140 : 0
+            highlightMoveDuration: root.motion(root.viewReady && !root.rebuilding ? 140 : 0)
             cacheBuffer: root.bgThumbH * 8
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
@@ -1815,8 +1846,8 @@ Item {
                 // back so enlargement cannot clip at the first or last row.
                 transformOrigin: Item.Center
                 scale: bgCell.sel ? 1.0 : 0.88
-                Behavior on opacity { NumberAnimation { duration: 120 } }
-                Behavior on scale { enabled: root.viewReady && !root.rebuilding; NumberAnimation { duration: 120 } }
+                Behavior on opacity { NumberAnimation { duration: root.motion(120) } }
+                Behavior on scale { enabled: root.viewReady && !root.rebuilding; NumberAnimation { duration: root.motion(120) } }
 
                 Item {
                   anchors.fill: parent
@@ -1912,7 +1943,7 @@ Item {
           MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.NoButton
-            onWheel: function(w) { root.moveBackground(w.angleDelta.y < 0 ? 1 : -1); w.accepted = true }
+            onWheel: function(w) { root.wheeled(w, false) }
           }
         }
       }
@@ -1938,7 +1969,7 @@ Item {
         anchors { right: parent.right; top: parent.top; rightMargin: Math.round(root.sliver - root.seamLean + root.sp(52) * root.rake) + root.sp(12); topMargin: root.sp(52) }
         property real readingOpacity: root.previewsQuiet && !previewHover.hovered ? 0.32 : 1
         Behavior on readingOpacity {
-          NumberAnimation { duration: root.previewsQuiet && !previewHover.hovered ? 500 : 120; easing.type: Easing.OutQuad }
+          NumberAnimation { duration: root.motion(root.previewsQuiet && !previewHover.hovered ? 500 : 120); easing.type: Easing.OutQuad }
         }
         opacity: root.chromeOpacity * readingOpacity
         HoverHandler { id: previewHover }
@@ -1980,7 +2011,7 @@ Item {
           target: previews
           property: "progress"
           from: 0; to: 1
-          duration: previews.durationMs
+          duration: root.motion(previews.durationMs)
           easing.type: Easing.Linear
           onFinished: previews.previousTheme = null
         }
@@ -2341,7 +2372,7 @@ Item {
           highlightRangeMode: ListView.StrictlyEnforceRange
           preferredHighlightBegin: width / 2 - stripArea.cellW / 2
           preferredHighlightEnd: width / 2 + stripArea.cellW / 2
-          highlightMoveDuration: root.viewReady && !root.rebuilding ? 160 : 0
+          highlightMoveDuration: root.motion(root.viewReady && !root.rebuilding ? 160 : 0)
           highlightFollowsCurrentItem: true
           cacheBuffer: stripArea.thumbW * 12
           reuseItems: true
@@ -2364,7 +2395,7 @@ Item {
             Behavior on starT {
               enabled: root.favoritePulse === cell.theme.name
               NumberAnimation {
-                duration: root.favoritePulseOn ? 420 : 200
+                duration: root.motion(root.favoritePulseOn ? 420 : 200)
                 easing.type: root.favoritePulseOn ? Easing.OutBack : Easing.OutCubic
                 easing.overshoot: 3
               }
@@ -2400,7 +2431,7 @@ Item {
                 height: stripArea.thumbH
                 transformOrigin: Item.Center
                 scale: cell.selected ? stripArea.liveScale : stripArea.idleScale
-                Behavior on scale { enabled: root.viewReady && !root.rebuilding; NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
+                Behavior on scale { enabled: root.viewReady && !root.rebuilding; NumberAnimation { duration: root.motion(140); easing.type: Easing.OutQuad } }
 
                 // Everything the card is made of goes through the mask, so the
                 // artwork stays upright inside a slanted frame — shearing the
@@ -2447,7 +2478,7 @@ Item {
                     anchors.fill: parent
                     color: root.cardGround
                     opacity: cell.selected ? 0 : 0.18
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                    Behavior on opacity { NumberAnimation { duration: root.motion(140) } }
                   }
                   Row {
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -2594,7 +2625,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           acceptedButtons: Qt.NoButton
-          onWheel: function(w) { root.move(w.angleDelta.y < 0 || w.angleDelta.x < 0 ? 1 : -1, true); w.accepted = true }
+          onWheel: function(w) { root.wheeled(w, true) }
         }
       }
 
