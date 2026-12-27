@@ -12,6 +12,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "overlay": "Swatch.qml"
+    "overlay": "Main.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.image-picker"
   }
 }

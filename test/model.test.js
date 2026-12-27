@@ -114,6 +114,11 @@ assert.equal(Model.videoPath("", "2222222222222222"), "")
 
 console.log("ok")
 
+// Requests that reach us as the image picker: themes are ours, the rest stock's.
+for (const args of [{}, { dir: "/tmp/x" }, { source: "themes" }]) assert.equal(Model.isThemeRequest(args), true)
+for (const args of [{ source: "backgrounds" }, { source: "other" }, { imageDirs: "/a" }, { imageDirs: "", imageRows: "a\tb" },
+  { imageRows: "", selectionFile: "/t/selection", doneFile: "/t/done" }]) assert.equal(Model.isThemeRequest(args), false)
+
 // The seam pool: every position on screen has an item, and one step of the
 // view moves exactly one of them.
 for (const base of [-9, -1, 0, 4]) {

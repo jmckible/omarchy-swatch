@@ -105,6 +105,14 @@ function wrap(i, n) {
   return ((i % n) + n) % n
 }
 
+// Whether a request to the image picker is for a theme. A direct summon of
+// Swatch names no source, and at most a `dir` to answer in (pick.sh); every
+// other caller says which images it wants.
+function isThemeRequest(args) {
+  if (args.source) return args.source === "themes"
+  return !(args.imageDirs || args.imageRows || args.selectionFile || args.doneFile)
+}
+
 // Where a view chasing `target` gets to after `dt` seconds: a fixed share of
 // the gap per unit of time, so the frame rate does not change the motion. A
 // stalled frame counts as 50 ms, or the slide would be over before it is seen.
@@ -230,5 +238,5 @@ function ansi(theme) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, wheel: wheel, parallax: parallax, poolSeam: poolSeam, stagePlaces: stagePlaces, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
+  module.exports = { isThemeRequest: isThemeRequest, browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, wheel: wheel, parallax: parallax, poolSeam: poolSeam, stagePlaces: stagePlaces, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
 }

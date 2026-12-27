@@ -21,15 +21,17 @@ Plugin id `jmckible.swatch`. MIT. Not affiliated with Omarchy or 37signals.
 omarchy plugin add https://github.com/jmckible/omarchy-swatch.git --enable
 ```
 
-Then route the theme hotkey (`Super+Shift+Ctrl+Space`) and _Appearance > Theme_ to Swatch by adding to `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+That replaces the stock theme picker: the theme hotkeys (`Super+Shift+Ctrl+Space`, `Super+Ctrl+T`) and _Appearance > Theme > Choose_ open Swatch, and pressing the hotkey again closes it. Omarchy uses one plugin for themes, wallpapers and other commands' image menus, so Swatch passes everything but themes on to the stock picker. Only one plugin can stand in for it at a time.
+
+If you installed Swatch before 0.7, delete the `"appearance.theme"` line you added to `~/.config/omarchy/extensions/omarchy-menu.jsonc`. It still works, but it hides Install, Update and Remove under _Appearance > Theme_.
+
+Tested with Omarchy 4.6. If your hotkey still opens the stock picker, add that line instead:
 
 ```jsonc
 "appearance.theme": {"icon":"󰸌","label":"Theme","aliases":["theme","themes"],"action":"omarchy-shell shell toggle jmckible.swatch"},
 ```
 
-Keep the whole row: the hotkey finds it through the `theme` alias, and Omarchy does not carry the stock icon, label or aliases over to an override. Before Omarchy 4.5 the id was `style.theme`.
-
-Remove that line to get the stock picker back. Swatch never edits your desktop configuration or theme files.
+`omarchy plugin disable jmckible.swatch` brings the stock picker back. Swatch never edits your desktop configuration or theme files.
 
 Requires `jq`, `vips` and `python3` (all ship with Omarchy). Wallpaper previews are cached under `~/.cache/omarchy/swatch/` at the size of your largest monitor — roughly 1 MB per background at 1440p, 2 MB at 4K — and pruned as themes come and go.
 
@@ -83,7 +85,7 @@ theme=$(~/.config/omarchy/plugins/jmckible.swatch/pick.sh) && omarchy theme set 
 omarchy plugin remove jmckible.swatch --yes
 ```
 
-Then delete the `"appearance.theme"` line you added to `~/.config/omarchy/extensions/omarchy-menu.jsonc` to restore the stock picker, and optionally the cache at `~/.cache/omarchy/swatch/`. Personal choices remain in `~/.local/state/omarchy/swatch/` (or `$XDG_STATE_HOME/omarchy/swatch/`); optionally remove that directory too.
+The stock picker comes back by itself; delete the `"appearance.theme"` line from `~/.config/omarchy/extensions/omarchy-menu.jsonc` if you ever added one. Optionally remove the cache at `~/.cache/omarchy/swatch/`. Personal choices remain in `~/.local/state/omarchy/swatch/` (or `$XDG_STATE_HOME/omarchy/swatch/`); optionally remove that directory too.
 
 ## Develop
 

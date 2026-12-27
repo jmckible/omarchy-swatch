@@ -4,6 +4,7 @@
 #
 #   apply.sh <theme> [background]   apply, pinning the background that was shown
 #   apply.sh --pick <dir> [theme]   answer pick.sh: selection (if any) and done
+#   apply.sh --done <file>          cancel an image menu nobody could open
 set -u
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 PATH="${OMARCHY_PATH:-$HOME/.local/share/omarchy}/bin:$PATH"
@@ -17,6 +18,14 @@ if [[ ${1:-} == --pick ]]; then
   if [[ -n $name ]] && valid_name "$name"; then printf '%s\n' "$name" >"$dir/selection"; fi
   : >"$dir/done"
   exit 0
+fi
+
+if [[ ${1:-} == --done ]]; then
+  # The caller's own mktemp -d, as above, and the same exclusive create.
+  [[ ${2:-} == /* ]] || exit 1
+  set -C
+  : >"$2"
+  exit
 fi
 
 name=${1:-}; bg=${2:-}

@@ -326,4 +326,10 @@ rm -rf "$O/current/theme"
 reset; "$here/apply.sh" '../x' "$A/to/moving.png"
 check "invalid theme refused"                   "$([[ -e $O/skip ]] && echo ran)" ""
 
+D=$T/donefx; mkdir -p "$D"; printf 'keep\n' >"$D/existing"; ln -s "$D/target" "$D/link"
+"$here/apply.sh" --done "$D/done"
+check "done: an image menu is answered"         "$([[ -f $D/done && ! -s $D/done ]] && echo empty)" empty
+"$here/apply.sh" --done "$D/existing" 2>/dev/null; "$here/apply.sh" --done "$D/link" 2>/dev/null
+check "done: never truncates or follows"        "$(cat "$D/existing"),$([[ -e $D/target ]] && echo made)" "keep,"
+
 (( fail == 0 )) && echo "ALL OK" || { echo "FAILURES"; exit 1; }
