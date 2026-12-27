@@ -418,6 +418,7 @@ Item {
     viewReady = false
     landing = true       // the first wallpaper of this open is a cut, not a fade
     restSeams()
+    settleBackground()
     seamOpen = 1
     stage.opacity = 0
     freezeMetrics()
@@ -931,10 +932,19 @@ Item {
     disarmVideo()
   }
 
+  // The next background is not loaded ahead, so a lone step fetches its
+  // screen-size still at once. One that follows within the settle time is a held
+  // key passing through: thumbs only, until it stops.
+  property bool bgHurry: false
+  Timer { id: bgSettle; interval: 90; onTriggered: root.bgHurry = false }
+  function settleBackground() { bgSettle.stop(); bgHurry = false }
+
   function moveBackground(delta) {
     var t = selected
     if (!t || !t.backgrounds || t.backgrounds.length < 2) return
     noteMove("bg", delta < 0 ? -1 : 1)
+    bgHurry = bgSettle.running
+    bgSettle.restart()
     bgIndex = (bgIndex + delta + t.backgrounds.length) % t.backgrounds.length
   }
 
@@ -1130,6 +1140,7 @@ Item {
     // Committed mid-scrub, the choice may still be on its thumb.
     seamSettle.stop()
     seamRest = seamTarget
+    settleBackground()
     seamsIn.stop()
     seamsOut.restart()
     clipOut.restart()
@@ -1273,11 +1284,18 @@ Item {
   }
 
   // A wallpaper at full-screen framing. The filmstrip thumb stands in, soft,
-  // until the stage copy exists or while `full` is off.
+  // until the stage copy exists or while `full` is off. `hurry` holds back a
+  // stage copy not asked for yet, and leaves one that was alone.
   component Wallpaper: Item {
     id: wallpaper
     property string key: ""
     property bool full: true
+    property bool hurry: false
+    property string stageKey: ""
+    function aim() { stageKey = full && (!hurry || stageKey === key) ? key : "" }
+    onKeyChanged: aim()
+    onFullChanged: aim()
+    onHurryChanged: aim()
     readonly property bool fullReady: stageImg.status === Image.Ready
     readonly property bool ready: key !== "" && (fullReady || softImg.status === Image.Ready)
     CacheImage {
@@ -1290,7 +1308,7 @@ Item {
     CacheImage {
       id: stageImg
       anchors.fill: parent
-      path: wallpaper.full ? Model.stagePath(root.thumbsDir, wallpaper.key, root.stageW, root.stageH) : ""
+      path: Model.stagePath(root.thumbsDir, wallpaper.stageKey, root.stageW, root.stageH)
       sourceSize: Qt.size(root.stageW, root.stageH)
       cache: false
     }
@@ -1455,6 +1473,7 @@ Item {
               id: first
               anchors.fill: parent
               full: Math.abs(slab.seam - root.seamRest) <= 1
+              hurry: root.bgHurry
               readonly property bool rising: slab.bringing && slab.back === first
               z: rising ? 1 : 0
               opacity: slab.front === first ? 1 : rising ? (slab.swept ? 1 : slab.mix) : 0
@@ -1466,6 +1485,7 @@ Item {
               id: second
               anchors.fill: parent
               full: first.full
+              hurry: root.bgHurry
               readonly property bool rising: slab.bringing && slab.back === second
               z: rising ? 1 : 0
               opacity: slab.front === second ? 1 : rising ? (slab.swept ? 1 : slab.mix) : 0
