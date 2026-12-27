@@ -288,15 +288,36 @@ Item {
   // seams open. Its player has to outlive that: closing it blanks the frame,
   // and the picture would jump to the still in full view.
   property real exitClip: 1
-  readonly property var ansi: Model.ansi(selected)
-  readonly property color bg: selected ? selected.colors.background || "#101315" : "#101315"
-  readonly property color fg: selected ? selected.colors.foreground || "#cacccc" : "#cacccc"
-  readonly property color accent: selected ? selected.colors.accent || fg : fg
-  // The seams stay on screen across a move, so theirs blend instead of snapping.
+  // The palette follows the view, not the selection: halfway between two themes
+  // every colour is halfway too, so the chrome turns with the slide and a held
+  // arrow passes through the themes it crosses.
+  property var seamThemes: ({})
+  readonly property int seamFrom: Math.floor(seamPos)
+  readonly property real seamBlend: seamPos - seamFrom
+  readonly property var themeFrom: selected ? seamThemes[seamFrom] || selected : null
+  readonly property var themeTo: selected ? seamThemes[seamFrom + 1] || selected : null
+  function blend(from, to) {
+    if (seamBlend === 0 || from === to) return from
+    var a = Qt.color(from), b = Qt.color(to), t = seamBlend
+    return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+  }
+  function groundOf(theme) { return theme && theme.colors.background || "#101315" }
+  function inkOf(theme) { return theme && theme.colors.foreground || "#cacccc" }
+  function accentOf(theme) { return theme && theme.colors.accent || inkOf(theme) }
+  function titleInkOf(theme) { return theme && theme.mode === "light" ? inkOf(theme) : "#ffffff" }
+  readonly property color bg: blend(groundOf(themeFrom), groundOf(themeTo))
+  readonly property color fg: blend(inkOf(themeFrom), inkOf(themeTo))
+  readonly property color accent: blend(accentOf(themeFrom), accentOf(themeTo))
+  readonly property color titleInk: blend(titleInkOf(themeFrom), titleInkOf(themeTo))
+  // For anything drawn into a card's layer, which would otherwise be rendered
+  // again on every frame of a slide, for every card in the strip.
+  readonly property color cardGround: groundOf(selected)
+  // A theme can also change where it stands, under a filter. The seams stay on
+  // screen across that, so theirs blend over time instead of snapping.
   property color seamGround: bg
   property color seamAccent: accent
-  Behavior on seamGround { enabled: root.viewReady; ColorAnimation { duration: 200 } }
-  Behavior on seamAccent { enabled: root.viewReady; ColorAnimation { duration: 200 } }
+  Behavior on seamGround { enabled: root.viewReady && root.seamPos === root.seamTarget; ColorAnimation { duration: 200 } }
+  Behavior on seamAccent { enabled: root.viewReady && root.seamPos === root.seamTarget; ColorAnimation { duration: 200 } }
 
   // The wallpaper at each position, by cache key. Seven fixed items take turns
   // around the view, not the selection, which can be panels ahead: the one at
@@ -910,14 +931,17 @@ Item {
 
   onSelectedKeyChanged: if (opened) stageBackground()
 
-  // Hand each position its key: the selection at the target, and the themes
+  // Hand each position its theme and key: the selection at the target, and the themes
   // around it by their first background. The strip wraps, so the slivers do.
   // Positions the view has yet to leave keep what they show, whatever the
   // selection is by now; seamRun calls back here once it has caught up.
   function stageBackground() {
     if (selecting || !selected) return
     var n = rows.length
-    seamKeys = Model.stageKeys(seamKeys, seamPos, seamTarget, (panelCount - 1) / 2, function(d) {
+    seamThemes = Model.stagePlaces(seamThemes, seamPos, seamTarget, (panelCount - 1) / 2, function(d) {
+      return d === 0 ? selected : rows[Model.wrap(selectedIndex + d, n)]
+    })
+    seamKeys = Model.stagePlaces(seamKeys, seamPos, seamTarget, (panelCount - 1) / 2, function(d) {
       if (d === 0) return selectedKey
       return n > 1 ? Model.keyAt(rows[Model.wrap(selectedIndex + d, n)], 0) : ""
     })
@@ -1194,8 +1218,8 @@ Item {
   // Shows its children only between two seams, x0 and x1 at mid-height, each
   // leaning by the rake. The frame is sheared and its contents sheared back, so
   // the cut slants and the picture does not move, stretch or lean: children lay
-  // out in the parent's own coordinates, moved by `shift`. No layer, so a panel costs no render
-  // target. A slanted clip has no antialiasing; the seam band covers the edge.
+  // out in the parent's own coordinates, moved by `shift`. No layer, so a panel
+  // costs no render target. A slanted clip has no antialiasing; the seam band covers the edge.
   component SeamClip: Item {
     id: seamClip
     property real x0: 0
@@ -1645,7 +1669,7 @@ Item {
             id: titleName
             text: root.selected ? root.selected.name : ""
             textFormat: Text.PlainText
-            color: root.selected && root.selected.mode === "light" ? root.fg : "#ffffff"
+            color: root.titleInk
             font.family: Style.fontFamily
             font.pixelSize: Math.round(root.sp(44) * Math.sqrt(root.k))
             font.weight: Font.Bold
@@ -1710,8 +1734,8 @@ Item {
         }
         Row {
           Repeater {
-            model: root.ansi
-            Rectangle { required property var modelData; width: root.paletteSwatchW; height: Math.round(root.sp(10) * Math.sqrt(root.k)); color: modelData }
+            model: 6
+            Rectangle { required property int index; width: root.paletteSwatchW; height: Math.round(root.sp(10) * Math.sqrt(root.k)); color: root.blend(Model.ansi(root.themeFrom)[index], Model.ansi(root.themeTo)[index]) }
           }
         }
         // Backgrounds: a vertical filmstrip under its own playhead. The theme
@@ -1806,7 +1830,7 @@ Item {
                   }
                   Rectangle {
                     anchors.fill: parent
-                    color: Util.alpha(root.bg, 0.6)
+                    color: Util.alpha(root.cardGround, 0.6)
                   }
                   CacheImage {
                     anchors.fill: parent
@@ -1841,7 +1865,7 @@ Item {
                 width: root.sp(28)
                 height: root.sp(28)
                 radius: root.sp(4)
-                color: Util.alpha(root.bg, 0.92)
+                color: Util.alpha(root.cardGround, 0.92)
                 HiddenEye { anchors.centerIn: parent }
 
               }
@@ -2421,7 +2445,7 @@ Item {
                   // here. The palette bar and the name stay above it, legible.
                   Rectangle {
                     anchors.fill: parent
-                    color: root.bg
+                    color: root.cardGround
                     opacity: cell.selected ? 0 : 0.18
                     Behavior on opacity { NumberAnimation { duration: 140 } }
                   }

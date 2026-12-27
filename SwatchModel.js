@@ -135,15 +135,15 @@ function poolSeam(index, base, count) {
   return first + wrap(index - first, count)
 }
 
-// The key at every position a pool reaching `reach` either side of the view
+// What stands (a key, a theme) at every position a pool reaching `reach` either side of the view
 // can ask for between `pos` and `target`. Positions short of the target keep
-// the key they had: the view has yet to pass them, and a jump or a background
+// what they had: the view has yet to pass them, and a jump or a background
 // step means the list no longer says what they were showing.
-function stageKeys(previous, pos, target, reach, keyFor) {
+function stagePlaces(previous, pos, target, reach, valueFor) {
   var near = Math.round(pos), way = target - pos, out = {}
   for (var v = Math.min(near, target) - reach; v <= Math.max(near, target) + reach; v++) {
     var trailing = (v - target) * way < 0
-    out[v] = trailing && previous[v] !== undefined ? previous[v] : keyFor(v - target)
+    out[v] = trailing && previous[v] !== undefined ? previous[v] : valueFor(v - target)
   }
   return out
 }
@@ -222,5 +222,5 @@ function ansi(theme) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, parallax: parallax, poolSeam: poolSeam, stageKeys: stageKeys, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
+  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, parallax: parallax, poolSeam: poolSeam, stagePlaces: stagePlaces, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
 }

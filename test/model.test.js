@@ -132,11 +132,11 @@ assert.equal(run(60, 1), 1)
 {
   const n = 9, key = i => "k" + Model.wrap(i, n)
   for (const dir of [1, -1]) {
-    let pos = 0, target = 0, keys = Model.stageKeys({}, 0, 0, 3, key)
+    let pos = 0, target = 0, keys = Model.stagePlaces({}, 0, 0, 3, key)
     for (let f = 0; f < 240; f++) {
       if (f < 120 && Math.floor(f * 40 / 60) !== Math.floor((f - 1) * 40 / 60)) {
         target += dir
-        keys = Model.stageKeys(keys, pos, target, 3, d => key(target + d))
+        keys = Model.stagePlaces(keys, pos, target, 3, d => key(target + d))
       }
       const next = Model.chase(pos, target, 1 / 60)
       assert.ok(Math.abs(next - pos) < 1)
@@ -165,10 +165,10 @@ assert.equal(run(60, 1), 1)
 // A jump keeps the theme being left on screen until the view arrives.
 {
   const at = sel => d => "k" + (sel + d)
-  const left = Model.stageKeys({}, 0, 0, 3, at(0))
-  const moving = Model.stageKeys(left, 0, 1, 3, at(20))
+  const left = Model.stagePlaces({}, 0, 0, 3, at(0))
+  const moving = Model.stagePlaces(left, 0, 1, 3, at(20))
   assert.deepEqual([moving[0], moving[1], moving[2]], ["k0", "k20", "k21"])
-  assert.equal(Model.stageKeys(moving, 1, 1, 3, at(20))[0], "k19")
+  assert.equal(Model.stagePlaces(moving, 1, 1, 3, at(20))[0], "k19")
 }
 
 // Curation preserves the source index and video alignment, across cache changes.
