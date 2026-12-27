@@ -114,6 +114,48 @@ assert.equal(Model.videoPath("", "2222222222222222"), "")
 
 console.log("ok")
 
+// The seam pool: every position on screen has an item, and one step of the
+// view moves exactly one of them.
+for (const base of [-9, -1, 0, 4]) {
+  const at = b => [0, 1, 2, 3, 4, 5, 6].map(i => Model.poolSeam(i, b, 7))
+  assert.deepEqual([...at(base)].sort((a, b) => a - b), [-3, -2, -1, 0, 1, 2, 3].map(d => base + d))
+  assert.equal(at(base).filter((v, i) => v !== at(base + 1)[i]).length, 1)
+}
+
+// The chase: same place at any frame rate, never past the target, and it lands.
+const run = (hz, seconds) => { let p = 0; for (let i = 0; i < hz * seconds; i++) p = Model.chase(p, 1, 1 / hz); return p }
+assert.ok(Math.abs(run(60, 0.1) - run(240, 0.1)) < 1e-9)
+assert.equal(run(60, 1), 1)
+
+// A held arrow, 40 keys a second at 60 fps: the view never skips a panel, and
+// every position the pool shows has the key of the theme it stands for.
+{
+  const n = 9, key = i => "k" + Model.wrap(i, n)
+  for (const dir of [1, -1]) {
+    let pos = 0, target = 0, keys = Model.stageKeys({}, 0, 0, 3, key)
+    for (let f = 0; f < 240; f++) {
+      if (f < 120 && Math.floor(f * 40 / 60) !== Math.floor((f - 1) * 40 / 60)) {
+        target += dir
+        keys = Model.stageKeys(keys, pos, target, 3, d => key(target + d))
+      }
+      const next = Model.chase(pos, target, 1 / 60)
+      assert.ok(Math.abs(next - pos) < 1)
+      pos = next
+      for (let i = 0; i < 7; i++) { const v = Model.poolSeam(i, Math.round(pos), 7); assert.equal(keys[v], key(v)) }
+    }
+    assert.equal(pos, target)
+  }
+}
+
+// A jump keeps the theme being left on screen until the view arrives.
+{
+  const at = sel => d => "k" + (sel + d)
+  const left = Model.stageKeys({}, 0, 0, 3, at(0))
+  const moving = Model.stageKeys(left, 0, 1, 3, at(20))
+  assert.deepEqual([moving[0], moving[1], moving[2]], ["k0", "k20", "k21"])
+  assert.equal(Model.stageKeys(moving, 1, 1, 3, at(20))[0], "k19")
+}
+
 // Curation preserves the source index and video alignment, across cache changes.
 const prefs = { favorites: ['gruvbox'], hidden: { gruvbox: ['theme:1.jpg'] } }
 const curated = Model.curate([V], prefs, true, false)[0]

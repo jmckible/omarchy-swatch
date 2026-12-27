@@ -127,10 +127,12 @@ Item {
   // `seamPos` is where the view has got to, so a move is one number chasing
   // another, and a key pressed mid-move retargets the slide instead of
   // cancelling it. Panel v spans seamX(v - seamPos) to seamX(v + 1 - seamPos).
+  // `seamRest` is where the selection last stood still: only it and its
+  // neighbours load at screen size, so a held arrow decodes nothing but thumbs.
   property int seamTarget: 0
   property real seamPos: 0
+  property int seamRest: 0
   property real seamOpen: 1     // 1: seams off both edges, the wallpaper alone
-  readonly property int seamMs: scrubRapid ? 170 : 300
   readonly property real seamLean: panel.height * rake / 2
   readonly property int seamBand: sp(6)
   // At mid-height. Never narrower than the lean, or the bottom of the left
@@ -146,20 +148,33 @@ Item {
     if (d <= 2) return b + (panel.width + off - b) * (d - 1)
     return panel.width + off
   }
-  NumberAnimation { id: seamRun; target: root; property: "seamPos"; to: root.seamTarget; easing.type: Easing.OutCubic; onFinished: root.stageBackground() }
+  // A share of what is left each frame, by elapsed time, rather than an ease
+  // restarted by every key: it keeps its speed when the target moves on.
+  FrameAnimation {
+    id: seamRun
+    running: root.seamPos !== root.seamTarget
+    onTriggered: {
+      root.seamPos = Model.chase(root.seamPos, root.seamTarget, frameTime)
+      if (root.seamPos !== root.seamTarget) return
+      root.stageBackground()
+      root.liftIfPending()
+    }
+  }
+  // Longer than the gap between auto-repeats, shorter than a deliberate step.
+  Timer { id: seamSettle; interval: 90; onTriggered: root.seamRest = root.seamTarget }
   NumberAnimation { id: seamsIn; target: root; property: "seamOpen"; to: 0; duration: 320; easing.type: Easing.OutCubic }
 
-  // One step in `dir`, however far the selection jumped. The view may trail the
-  // target by one panel at most, which is what lets five panels cover it: a
-  // held arrow drops distance rather than queueing it.
+  // One step in `dir`, however far the selection jumped. The view may trail by
+  // several panels under a held arrow, and passes through every one of them.
   function slideSeams(dir) {
-    seamRun.stop()
-    var to = seamTarget + dir
-    seamPos = viewReady ? Math.max(to - 1, Math.min(to + 1, seamPos)) : to
-    seamTarget = to
-    if (!viewReady) return
-    seamRun.duration = seamMs
-    seamRun.start()
+    seamTarget += dir
+    if (viewReady) seamSettle.restart()
+    else restSeams()
+  }
+  function restSeams() {
+    seamSettle.stop()
+    seamPos = seamTarget
+    seamRest = seamTarget
   }
 
   // Backgrounds wipe inside the centre panel: an alpha ramp and one threshold
@@ -278,16 +293,16 @@ Item {
   Behavior on seamGround { enabled: root.viewReady; ColorAnimation { duration: 200 } }
   Behavior on seamAccent { enabled: root.viewReady; ColorAnimation { duration: 200 } }
 
-  // The wallpaper of each panel, by cache key. Five fixed items take turns: the
-  // one holding position v keeps it, image and all, until the view has moved
-  // past, and is then handed the next position coming in from the other side.
-  readonly property int panelCount: 5
-  property var panelKeys: ["", "", "", "", ""]
-  function panelOf(seam) { return ((seam % panelCount) + panelCount) % panelCount }
-  function seamOf(index) {
-    var first = seamTarget - 2
-    return first + (((index - first) % panelCount) + panelCount) % panelCount
-  }
+  // The wallpaper at each position, by cache key. Seven fixed items take turns
+  // around the view, not the selection, which can be panels ahead: the one at
+  // position v keeps it, image and all, until the view has moved past, and is
+  // then handed the next position coming in from the other side. Four can be on
+  // screen mid-move; the rest are a head start for their thumbs.
+  readonly property int panelCount: 7
+  readonly property int seamBase: Math.round(seamPos)
+  property var seamKeys: ({})
+  function panelOf(seam) { return Model.wrap(seam, panelCount) }
+  function seamOf(index) { return Model.poolSeam(index, seamBase, panelCount) }
 
   // Metrics are frozen per open. A candidate's shell.toml may carry a spacing
   // scale or font sizes; the live preview applies them and the shell around
@@ -359,8 +374,7 @@ Item {
     videoHandoffHold.stop()
     viewReady = false
     landing = true       // the first wallpaper of this open is a cut, not a fade
-    seamRun.stop()
-    seamPos = seamTarget
+    restSeams()
     seamOpen = 1
     stage.opacity = 0
     freezeMetrics()
@@ -557,8 +571,8 @@ Item {
   // Side-effect-free. Where the last exit got to in waiting for a desktop intro.
   function seamStatus() {
     var keys = []
-    for (var i = 0; i < panelCount; i++) keys.push(seamOf(i) + ":" + panelKeys[i].slice(0, 8))
-    return JSON.stringify({target: seamTarget, pos: seamPos, open: seamOpen, wiping: wiping, panels: keys})
+    for (var i = 0; i < panelCount; i++) keys.push(seamOf(i) + ":" + (seamKeys[seamOf(i)] || "").slice(0, 8))
+    return JSON.stringify({target: seamTarget, pos: seamPos, rest: seamRest, open: seamOpen, wiping: wiping, panels: keys})
   }
   function introStatus() { return JSON.stringify({seen: introSeen, waiting: introWaiting}) }
 
@@ -891,23 +905,17 @@ Item {
 
   onSelectedKeyChanged: if (opened) stageBackground()
 
-  // Hand each panel its key: the selection in the middle, and two themes out on
-  // either side by their first background. The strip wraps, so the slivers do.
-  // slideSeams has already run by now, which is what tells a panel being
-  // recycled off screen from one changing under your eyes.
+  // Hand each position its key: the selection at the target, and the themes
+  // around it by their first background. The strip wraps, so the slivers do.
+  // Positions the view has yet to leave keep what they show, whatever the
+  // selection is by now; seamRun calls back here once it has caught up.
   function stageBackground() {
     if (selecting || !selected) return
-    var keys = panelKeys.slice(), n = rows.length
-    for (var d = -2; d <= 2; d++) {
-      var at = panelOf(seamTarget + d)
-      if (d === 0) { keys[at] = selectedKey; continue }
-      var t = n > 1 ? rows[Model.wrap(selectedIndex + d, n)] : null
-      // The panel you just left may be showing another of its backgrounds. It
-      // closes on that one; seamRun calls back here once it is a sliver.
-      if (seamRun.running && t && (t.bgKeys || []).indexOf(keys[at]) !== -1) continue
-      keys[at] = Model.keyAt(t, 0)
-    }
-    panelKeys = keys
+    var n = rows.length
+    seamKeys = Model.stageKeys(seamKeys, seamPos, seamTarget, (panelCount - 1) / 2, function(d) {
+      if (d === 0) return selectedKey
+      return n > 1 ? Model.keyAt(rows[Model.wrap(selectedIndex + d, n)], 0) : ""
+    })
   }
 
   // ------------------------------------------------------------------- clips
@@ -1059,6 +1067,9 @@ Item {
 
     dropUnderstudy()
     if (bg && !unchanged) { underKey = selectedKey; underDeadline.restart() }
+    // Committed mid-scrub, the choice may still be on its thumb.
+    seamSettle.stop()
+    seamRest = seamTarget
     seamsIn.stop()
     seamsOut.restart()
     clipOut.restart()
@@ -1117,7 +1128,7 @@ Item {
     if (exitBusy()) { liftPending = true; return }
     liftUp.restart()
   }
-  function exitBusy() { return seamsOut.running || toBlack.running || (underKey !== "" && !underReady) }
+  function exitBusy() { return seamsOut.running || seamPos !== seamTarget || toBlack.running || (underKey !== "" && !underReady) }
   function liftIfPending() {
     if (!liftPending || exitBusy()) return
     liftPending = false
@@ -1325,7 +1336,7 @@ Item {
             required property int index
             readonly property int seam: root.seamOf(index)
             readonly property bool centre: seam === root.seamTarget
-            readonly property string key: root.panelKeys[index]
+            readonly property string key: root.seamKeys[seam] || ""
             x0: root.seamX(seam - root.seamPos)
             x1: root.seamX(seam + 1 - root.seamPos)
             visible: x1 > x0
@@ -1335,7 +1346,7 @@ Item {
             // Two pictures, so a key that changes in view — a background step, a
             // filter — is loaded behind the one showing and brought in over it.
             // The spare is empty at rest. Neighbours load at stage size and the
-            // pair beyond them stay on their thumbs: three screen-size images at
+            // two pairs beyond them stay on their thumbs: three screen-size images at
             // rest, one or two more while something is changing.
             property bool flipped: false
             readonly property Wallpaper front: flipped ? second : first
@@ -1381,7 +1392,7 @@ Item {
             Wallpaper {
               id: first
               anchors.fill: parent
-              full: Math.abs(slab.seam - root.seamTarget) <= 1
+              full: Math.abs(slab.seam - root.seamRest) <= 1
               readonly property bool rising: slab.bringing && slab.back === first
               z: rising ? 1 : 0
               opacity: slab.front === first ? 1 : rising ? (slab.swept ? 1 : slab.mix) : 0
@@ -1524,7 +1535,7 @@ Item {
         Rectangle {
           id: seamLine
           required property int index
-          x: root.seamX(root.seamTarget - 1 + index - root.seamPos) - width / 2
+          x: root.seamX(root.seamBase - 1 + index - root.seamPos) - width / 2
           width: root.seamBand
           height: stage.height
           color: root.seamGround

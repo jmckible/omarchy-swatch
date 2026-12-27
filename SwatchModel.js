@@ -105,6 +105,36 @@ function wrap(i, n) {
   return ((i % n) + n) % n
 }
 
+// Where a view chasing `target` gets to after `dt` seconds: a fixed share of
+// the gap per unit of time, so the frame rate does not change the motion. A
+// stalled frame counts as 50 ms, or the slide would be over before it is seen.
+var CHASE_SECONDS = 0.07
+function chase(pos, target, dt) {
+  var gap = target - pos
+  if (Math.abs(gap) < 0.0004) return target
+  return pos + gap * (1 - Math.exp(-Math.min(dt, 0.05) / CHASE_SECONDS))
+}
+
+// The position item `index` of a pool of `count` holds while the view is
+// around `base`. Moving base by one moves one item, end to end.
+function poolSeam(index, base, count) {
+  var first = base - (count - 1) / 2
+  return first + wrap(index - first, count)
+}
+
+// The key at every position a pool reaching `reach` either side of the view
+// can ask for between `pos` and `target`. Positions short of the target keep
+// the key they had: the view has yet to pass them, and a jump or a background
+// step means the list no longer says what they were showing.
+function stageKeys(previous, pos, target, reach, keyFor) {
+  var near = Math.round(pos), way = target - pos, out = {}
+  for (var v = Math.min(near, target) - reach; v <= Math.max(near, target) + reach; v++) {
+    var trailing = (v - target) * way < 0
+    out[v] = trailing && previous[v] !== undefined ? previous[v] : keyFor(v - target)
+  }
+  return out
+}
+
 // Background path for a theme at bgIndex; falls back to the preview image.
 // This is the theme's file — used to match the current background and to
 // hand to omarchy-theme-bg-set, never to load pixels from.
@@ -179,5 +209,5 @@ function ansi(theme) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
+  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, poolSeam: poolSeam, stageKeys: stageKeys, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
 }
