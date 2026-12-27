@@ -115,6 +115,19 @@ function chase(pos, target, dt) {
   return pos + gap * (1 - Math.exp(-Math.min(dt, 0.05) / CHASE_SECONDS))
 }
 
+// How far to move the picture of a panel `off` places from the view, so that it
+// travels slower than its seams and reads as lying behind them. It leans the way
+// its panel sits, which never uncovers the picture's edge while the seams are in
+// place; while they open mid-slide it could, so it stops at what the panel
+// shows, `left` to `right` on a screen of `width`.
+var PARALLAX = 0.18
+function parallax(off, left, right, width) {
+  var want = PARALLAX * width * Math.min(1, Math.abs(off))
+  if (off > 0) return Math.min(want, Math.max(0, left))
+  if (off < 0) return -Math.min(want, Math.max(0, width - right))
+  return 0
+}
+
 // The position item `index` of a pool of `count` holds while the view is
 // around `base`. Moving base by one moves one item, end to end.
 function poolSeam(index, base, count) {
@@ -209,5 +222,5 @@ function ansi(theme) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, poolSeam: poolSeam, stageKeys: stageKeys, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
+  module.exports = { browse: browse, curate: curate, backgroundId: backgroundId, isHidden: isHidden, matches: matches, filter: filter, nextMode: nextMode, indexOf: indexOf, findByName: findByName, clamp: clamp, wrap: wrap, chase: chase, parallax: parallax, poolSeam: poolSeam, stageKeys: stageKeys, backgroundAt: backgroundAt, backgroundIndexOf: backgroundIndexOf, keyAt: keyAt, thumbPath: thumbPath, stagePath: stagePath, videoKeyAt: videoKeyAt, videoPath: videoPath, hasVideo: hasVideo, ansi: ansi, MODES: MODES }
 }

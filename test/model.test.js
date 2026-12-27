@@ -147,6 +147,21 @@ assert.equal(run(60, 1), 1)
   }
 }
 
+// Parallax: nothing in the centre, the same on both sides, and never past what
+// the panel shows, wherever the seams are.
+{
+  const W = 2400
+  assert.equal(Model.parallax(0, 0, W, W), 0)
+  assert.equal(Model.parallax(1, 2000, W, W), 432)
+  assert.equal(Model.parallax(-1, 0, 400, W), -432)
+  assert.equal(Model.parallax(2, 2300, W, W), 432)
+  for (let left = -300; left < W; left += 50) for (let right = left; right < W + 300; right += 50)
+    for (const off of [-2, -1, -0.4, -0.01, 0.01, 0.4, 1, 2]) {
+      const s = Model.parallax(off, left, right, W)
+      assert.ok(s <= Math.max(0, left) && s + W >= Math.min(W, right))
+    }
+}
+
 // A jump keeps the theme being left on screen until the view arrives.
 {
   const at = sel => d => "k" + (sel + d)

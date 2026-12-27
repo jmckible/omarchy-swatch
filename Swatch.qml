@@ -69,8 +69,8 @@ Item {
   property string applyTarget: ""   // the background we are waiting to see land
 
   // Exit: the seams slide off both edges and leave the wallpaper alone on the
-  // screen. It never moves while they do — every panel is fitted to the full
-  // screen and only clipped — so what is left is already the desktop that is a
+  // screen. It never moves while they do — the centre panel is fitted to the
+  // full screen and only clipped — so what is left is already the desktop that is a
   // moment away, and it stays up, opaque, until the real swap has landed under
   // it. Black is only for an intro, where the desktop underneath is not our still.
   property real blackout: 0
@@ -159,6 +159,11 @@ Item {
       root.stageBackground()
       root.liftIfPending()
     }
+  }
+  // How far the picture in panel `off` places from the view leans that way. It
+  // is zero in the centre: a selection at rest is where the desktop puts it.
+  function seamShift(off) {
+    return Model.parallax(off, seamX(off) - seamLean, seamX(off + 1) + seamLean, panel.width)
   }
   // Longer than the gap between auto-repeats, shorter than a deliberate step.
   Timer { id: seamSettle; interval: 90; onTriggered: root.seamRest = root.seamTarget }
@@ -1189,12 +1194,13 @@ Item {
   // Shows its children only between two seams, x0 and x1 at mid-height, each
   // leaning by the rake. The frame is sheared and its contents sheared back, so
   // the cut slants and the picture does not move, stretch or lean: children lay
-  // out in the parent's own coordinates. No layer, so a panel costs no render
+  // out in the parent's own coordinates, moved by `shift`. No layer, so a panel costs no render
   // target. A slanted clip has no antialiasing; the seam band covers the edge.
   component SeamClip: Item {
     id: seamClip
     property real x0: 0
     property real x1: 0
+    property real shift: 0
     readonly property real lean: root.rake * height / 2
     default property alias contents: seamInner.data
     x: x0
@@ -1204,7 +1210,7 @@ Item {
     transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -root.rake, 0, seamClip.lean, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
     Item {
       id: seamInner
-      x: -seamClip.x0
+      x: seamClip.shift - seamClip.x0
       width: seamClip.parent ? seamClip.parent.width : 0
       height: seamClip.height
       transform: Matrix4x4 { matrix: Qt.matrix4x4(1, root.rake, 0, -seamClip.lean, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
@@ -1339,6 +1345,7 @@ Item {
             readonly property string key: root.seamKeys[seam] || ""
             x0: root.seamX(seam - root.seamPos)
             x1: root.seamX(seam + 1 - root.seamPos)
+            shift: root.seamShift(seam - root.seamPos)
             visible: x1 > x0
             readonly property bool ready: front.ready
             readonly property bool fullReady: front.key === key && front.fullReady
@@ -1439,6 +1446,7 @@ Item {
             readonly property int seam: videoSlot.live ? root.seamTarget : root.videoPrevSeam
             x0: root.seamX(seam - root.seamPos)
             x1: root.seamX(seam + 1 - root.seamPos)
+            shift: root.seamShift(seam - root.seamPos)
             // The live clip paints over the one handing off to it, whichever
             // slot indices the two happen to occupy.
             z: videoSlot.live ? 3 : 2
