@@ -6,6 +6,8 @@ The candidate's wallpaper takes the stage between two slanted seams, with a sliv
 
 Built to stay instant at any collection size: an incremental index of every `colors.toml`, cards painted from the palette before any image decodes, a recycled filmstrip, and only a handful of screen-size wallpapers resident at once.
 
+The slanted stage, its motion and its parallax owe a lot to [Slant](https://github.com/bjarneo/slant) by [bjarneo](https://github.com/bjarneo), a full-screen picker for themes and wallpapers. So does the way Swatch stands in for the stock picker.
+
 Plugin id `jmckible.swatch`. MIT. Not affiliated with Omarchy or 37signals.
 
 <p align="center"><img src="docs/screenshots/demo.gif" alt="Themes sliding past between slanted seams, a search, two backgrounds, then Enter opening the seams onto the desktop" width="900"></p>
@@ -23,7 +25,7 @@ omarchy plugin add https://github.com/jmckible/omarchy-swatch.git --enable
 
 That replaces the stock theme picker: the theme hotkeys (`Super+Shift+Ctrl+Space`, `Super+Ctrl+T`) and _Appearance > Theme > Choose_ open Swatch, and pressing the hotkey again closes it. Omarchy uses one plugin for themes, wallpapers and other commands' image menus, so Swatch passes everything but themes on to the stock picker. Only one plugin can stand in for it at a time.
 
-If you installed Swatch before 0.7, delete the `"appearance.theme"` line you added to `~/.config/omarchy/extensions/omarchy-menu.jsonc`. It still works, but it hides Install, Update and Remove under _Appearance > Theme_.
+**Updating from before 0.7:** Swatch used to sit beside the stock theme picker, and now replaces it as soon as you update. Delete the `"appearance.theme"` line you added to `~/.config/omarchy/extensions/omarchy-menu.jsonc`. It still works, but it hides Install, Update and Remove under _Appearance > Theme_.
 
 Tested with Omarchy 4.6. If your hotkey still opens the stock picker, add that line instead:
 

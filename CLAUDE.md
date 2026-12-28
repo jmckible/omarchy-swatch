@@ -91,7 +91,7 @@ An installed theme is untrusted input — anyone can `omarchy theme install` a h
 
 ## Releasing
 
-The marketplace card pulls name/version/author/description from `manifest.json` and `preview.png`; bump `version` there. README media: `docs/screenshots/*.webp` at exactly 1600×900 (region grabs come out a few px short — crop-normalize with `vipsthumbnail --size 1600x900 --smartcrop=centre`), `demo.gif` under 8 MB (800 px, 10 fps, 128 colors was 7.6 MB).
+The marketplace card pulls name/version/author/description from `manifest.json` and `preview.png`; bump `version` there. The stills need no one at the screen: a scratch copy of `Swatch.qml` with `PanelWindow` swapped for a `Window` renders offscreen on the GPU under `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl` (without the last two Qt falls back to software, which draws no layers and a black stage). The GIF does need the screen, with the user's say-so: `gpu-screen-recorder` on an empty workspace, keys from `wtype`, each sent only while `curationStatus` says `viewReady`, `Ctrl+F` first if favourites are on, then the theme, background and `theme-backgrounds/` put back. README media: `docs/screenshots/*.webp` at exactly 1600×900 (region grabs come out a few px short — crop-normalize with `vipsthumbnail --size 1600x900 --smartcrop=centre`), `demo.gif` under 8 MB (800 px, 10 fps, 128 colors was 7.6 MB).
 
 ## Personal collection proof of concept
 
