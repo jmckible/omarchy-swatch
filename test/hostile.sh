@@ -326,6 +326,13 @@ rm -rf "$O/current/theme"
 reset; "$here/apply.sh" '../x' "$A/to/moving.png"
 check "invalid theme refused"                   "$([[ -e $O/skip ]] && echo ran)" ""
 
+printf '#!/bin/bash\necho "$@" >>"$HOME/owe"\n' >"$B/owe"; chmod +x "$B/owe"
+warmed() { rm -f "$HOME/owe"; "$here/apply.sh" --warm "$1"; cat "$HOME/owe" 2>/dev/null; }
+reset; check "warm: the intro Enter would play"       "$(warmed "$A/to/moving.png")" "intro-prepare $A/to/intros/moving.mp4"
+check "warm: nothing for a still, nothing applied"    "$(warmed "$A/to/still.png"),$(readlink "$O/current/background")" ",$A/from/f.png"
+check "warm: nothing with animations off"             "$(ANIM=false warmed "$A/to/moving.png")" ""
+ln -nsf "$A/to/moving.png" "$O/current/background"
+check "warm: nothing for the one already showing"     "$(warmed "$A/to/moving.png")" ""
 D=$T/donefx; mkdir -p "$D"; printf 'keep\n' >"$D/existing"; ln -s "$D/target" "$D/link"
 "$here/apply.sh" --done "$D/done"
 check "done: an image menu is answered"         "$([[ -f $D/done && ! -s $D/done ]] && echo empty)" empty

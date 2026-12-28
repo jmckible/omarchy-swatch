@@ -4,6 +4,7 @@
 #
 #   apply.sh <theme> [background]   apply, pinning the background that was shown
 #   apply.sh --pick <dir> [theme]   answer pick.sh: selection (if any) and done
+#   apply.sh --warm <background>   have its intro decoded before Enter
 #   apply.sh --done <file>          cancel an image menu nobody could open
 set -u
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -28,6 +29,7 @@ if [[ ${1:-} == --done ]]; then
   exit
 fi
 
+warm=; [[ ${1:-} == --warm ]] && { warm=1; set -- warm "${2:-}"; }
 name=${1:-}; bg=${2:-}
 valid_name "$name" || exit 1
 
@@ -64,6 +66,17 @@ showing() {
   [[ $cur == "$(readlink -f -- "$bg")" ]] && return 0
   [[ ${cur%/*} == "$(readlink -f -- "$ostate/current/theme" 2>/dev/null)/backgrounds" && ${cur##*/} == "${bg##*/}" ]]
 }
+
+# Resting on a wallpaper whose intro Enter would play: OWE starts its renderer
+# and decodes the clip offscreen, as the stock picker has it do. The theme switch
+# then plays a staged copy, which OWE knows for the same clip. OWE opens the
+# file, not the shell, and lets it go by itself if Enter never comes.
+if [[ -n $warm ]]; then
+  ! showing && intro_plays || exit 0
+  clip=$(timeout 2 omarchy-theme-bg-boot-intro --resolve-only "$bg" 2>/dev/null)
+  timeout 5 owe intro-prepare "$clip" >/dev/null 2>&1
+  exit 0
+fi
 
 # The background on, at once, with the link moved to it. The instant swap
 # first: the overlay lifts its black on the link landing, and the shell's own

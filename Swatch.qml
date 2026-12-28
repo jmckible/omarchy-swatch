@@ -1229,6 +1229,25 @@ Item {
     onFinished: { if (root.underKey) underHold.restart(); root.dismiss() }
   }
 
+  // Once a clip has been playing for a moment, have the desktop's player ready
+  // for the same one. One at a time; whatever is selected when it returns is next.
+  readonly property string warmTarget: videoArmed && !pickDir ? selectedBackground : ""
+  onWarmTargetChanged: if (warmTarget) warmDelay.restart(); else warmDelay.stop()
+  Timer {
+    id: warmDelay
+    interval: 250
+    onTriggered: if (!warmProc.running) {
+      warmProc.background = root.warmTarget
+      warmProc.running = true
+    }
+  }
+  Process {
+    id: warmProc
+    property string background: ""
+    command: [root.scriptPath("apply.sh"), "--warm", background]
+    onExited: if (root.warmTarget && root.warmTarget !== background) warmDelay.restart()
+  }
+
   // Answer pick.sh: the selection (empty on cancel) and the done marker.
   function finishPick(name) {
     if (!pickDir) return
