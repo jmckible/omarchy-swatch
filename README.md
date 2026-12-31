@@ -1,5 +1,9 @@
 # Swatch
 
+> **Swatch is retired.** When I started using Omarchy early on, I could tell the first thing people gravitated to was the joy of switching themes. I found the default theme picker and background selector lacking, so I made Swatch.
+>
+> Omarchy has kept pushing forward, and I'm happy to see 4.7 shaping up to make themes and the selector even better. So I'm glad to leave my work behind in favor of what the Omarchy community is building together.
+
 A theme picker for [Omarchy](https://omarchy.org) that tries the theme on.
 
 The candidate's wallpaper takes the stage between two slanted seams, with a sliver of the theme on either side. It sits exactly where your desktop will put it, so pressing `Enter` just slides the seams off the edges and leaves the wallpaper in place. The shell — bar, menus, notifications, the picker itself — retints to its palette as you scrub, so what you land on is already wearing the theme. A filmstrip running through a fixed gate shows the rest of the collection.
